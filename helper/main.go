@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -15,12 +16,34 @@ import (
 
 const target = "http://127.0.0.1:10101/api/graphql"
 
+// Only the dashboard itself, plus a copy on this computer for testing. No "null" (local files, sandboxed frames)
+// and an exact host match, so http://localhost.example.com does not pass.
 func allowed(origin string) bool {
-	return origin == "https://unlucky89lj.github.io" || origin == "null" ||
-		strings.HasPrefix(origin, "http://localhost") || strings.HasPrefix(origin, "http://127.0.0.1")
+	if origin == "https://unlucky89lj.github.io" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" || u.Path != "" {
+		return false
+	}
+	h := u.Hostname()
+	return h == "localhost" || h == "127.0.0.1"
+}
+
+// Against DNS rebinding: a website that points its own name at 127.0.0.1 still sends its own name as Host.
+func localHost(host string) bool {
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	return h == "127.0.0.1" || h == "localhost"
 }
 
 func cors(w http.ResponseWriter, r *http.Request) bool {
+	if !localHost(r.Host) {
+		http.Error(w, "host not allowed", http.StatusForbidden)
+		return false
+	}
 	o := r.Header.Get("Origin")
 	if o != "" && !allowed(o) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
@@ -45,7 +68,7 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"ok":true,"app":"F1 Koppeling","version":"1.0"}`)
+		fmt.Fprint(w, `{"ok":true,"app":"F1 Koppeling","version":"1.1"}`)
 	})
 	mux.HandleFunc("/quit", func(w http.ResponseWriter, r *http.Request) {
 		if !cors(w, r) || r.Method != http.MethodPost {
