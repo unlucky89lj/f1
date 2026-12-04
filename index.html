@@ -286,7 +286,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
      <div id="side">
 
       <div id="minicirc"><div class="mch"><b>Cirkel · pitvenster</b><span>klik een coureur</span></div><canvas id="circ2"></canvas></div>
-      <div id="radio"><div class="rh"><b>Boardradio</b><span class="rhb"><button class="btn" id="rtx" title="Uitgeschreven tekst bij elk bericht dat je afspeelt">Tekst</button><label title="Berichten stil uitschrijven, zonder geluid"><input type="checkbox" id="ronly"> alleen tekst</label><label><input type="checkbox" id="rauto"> automatisch afspelen</label></span></div><div id="rtxs">Tekst staat uit. Klik op <b>Tekst</b>, kies <b>dit tabblad</b> en zet <b>tabbladaudio delen</b> aan. Speel daarna een bericht af.</div><div id="rlist"><div class="dim">Nog geen boardradio</div></div></div>
+      <div id="radio"><div class="rh"><b>Boardradio</b><span class="rhb"><button class="btn" id="rtx" title="Uitgeschreven tekst bij elk bericht dat je afspeelt">Tekst</button><label title="Berichten stil uitschrijven, zonder geluid"><input type="checkbox" id="ronly"> alleen tekst</label><label><input type="checkbox" id="rauto"> automatisch afspelen</label></span></div><div id="rtxs">Tekst staat uit. Klik op <b>Tekst</b>, kies <b>dit tabblad</b> en zet <b>tabbladaudio delen</b> aan. Speel daarna een bericht af. Draait F1 Koppeling op deze computer, dan gaat het vanzelf en veel sneller, zonder delen.</div><div id="rlist"><div class="dim">Nog geen boardradio</div></div></div>
 
      </div>
     </div>
@@ -1277,23 +1277,32 @@ function drawRain(W,H,dt){
 }
 
 /* ---------- team radio ---------- */
+const F1K='http://127.0.0.1:10102'; // F1 Koppeling on this computer
 const RA=new Audio();let raKey=null,raLastT=0,raSig='';
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let TXT={},TXW={},txVer=0;try{TXT=JSON.parse(localStorage.getItem('f1radiotxt')||'{}')}catch(e){}
 let txAutoStop=false,ONLY=false;try{ONLY=localStorage.getItem('f1ronly')==='1'}catch(e){}
 const TX={stream:null,ctx:null,proc:null,buf:[],rec:false,url:null,pipe:null,loading:false};
 const txMsg=m=>{$('rtxs').textContent=m};
+let txQ=Promise.resolve();
+function txRun(pcm){const p=txQ.then(()=>TX.pipe(pcm,{chunk_length_s:30})).then(o=>((o&&o.text)||'').trim());txQ=p.catch(()=>{});return p}
+/* with F1 Koppeling (1.3+) the radio files are fetched directly: no playing along, no tab sharing, every message written out right away */
+const TXD={on:false,busy:false,ok:null,fail:{}};
+async function txdCheck(){try{const c=new AbortController();setTimeout(()=>c.abort(),1500);const r=await fetch(F1K+'/status',{signal:c.signal});TXD.ok=!!(await r.json()).radio}catch(e){TXD.ok=false}return TXD.ok}
 async function txLoadModel(){
-  if(TX.pipe||TX.loading)return;TX.loading=true;txMsg('Spraakmodel laden (eenmalig, ca. 80 MB)…');
+  if(TX.pipe||TX.loading)return;TX.loading=true;txMsg('Spraakmodel laden…');
   try{const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');
     const gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter().catch(()=>null));
+    txMsg(`Spraakmodel laden: eenmalig ca. ${gpu?290:80} MB, daarna staat het op deze computer${gpu?' (groter, maar sneller via je videokaart)':''}…`);
     try{TX.pipe=await pipeline('automatic-speech-recognition','onnx-community/whisper-base.en',gpu?{device:'webgpu',dtype:'fp32'}:{dtype:'q8'});TX.dev=gpu?'webgpu':'wasm'}
     catch(e){TX.pipe=await pipeline('automatic-speech-recognition','Xenova/whisper-base.en');TX.dev='wasm'}
-    txMsg('Tekst staat aan'+(TX.dev==='webgpu'?' · snel (videokaart)':'')+(ONLY?' · berichten worden stil uitgeschreven':' · speel een bericht af'));}
+    if(!TXD.on&&!TX.stream)$('rtxs').innerHTML='Spraakmodel staat klaar. Klik op <b>Tekst</b> en kies <b>dit tabblad</b> met <b>tabbladaudio</b>.';else txMsg(TXD.on?'Tekst via F1 Koppeling'+(TX.dev==='webgpu'?' · snel (videokaart)':''):'Tekst staat aan'+(TX.dev==='webgpu'?' · snel (videokaart)':'')+(ONLY?' · berichten worden stil uitgeschreven':' · speel een bericht af'));}
   catch(e){txMsg('Spraakmodel laden mislukt: '+e.message)}
   TX.loading=false;
 }
 async function txToggle(){
+  if(TXD.on){TXD.on=false;$('rtx').classList.remove('on');if(!txAutoStop)try{localStorage.setItem('f1rtx','0')}catch(e){}$('rtxs').innerHTML='Tekst staat uit. Klik op <b>Tekst</b> om weer aan te zetten.';raSig='';renderRadio();return}
+  if(!TX.stream&&(TXD.ok||await txdCheck())){TXD.on=true;$('rtx').classList.add('on');txMsg('Tekst via F1 Koppeling · berichten worden meteen uitgeschreven');txLoadModel();try{localStorage.setItem('f1rtx','1')}catch(e){}raSig='';renderRadio();return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){txMsg('Deze browser kan geen tabbladgeluid delen. Gebruik Chrome of Edge.');return}
   if(TX.stream){TX.stream.getTracks().forEach(t=>t.stop());TX.stream=null;try{TX.ctx.close()}catch(e){}$('rtx').classList.remove('on');if(!txAutoStop)try{localStorage.setItem('f1rtx','0')}catch(e){}$('rtxs').innerHTML='Tekst staat uit. Klik op <b>Tekst</b> om weer aan te zetten.';return}
   try{
@@ -1310,7 +1319,7 @@ async function txToggle(){
 $('rtx').onclick=txToggle;
 $('ronly').checked=ONLY;$('radio').classList.toggle('only',ONLY);
 $('ronly').onchange=()=>{ONLY=$('ronly').checked;try{localStorage.setItem('f1ronly',ONLY?'1':'0')}catch(e){}$('radio').classList.toggle('only',ONLY);raSig='';
-  if(TX.stream){txAutoStop=true;txToggle();txAutoStop=false;txMsg(ONLY?'Klik opnieuw op Tekst om stil uit te schrijven.':'Klik opnieuw op Tekst om met geluid uit te schrijven.')}else if(ONLY)txMsg('Klik op Tekst en deel dit tabblad met tabbladaudio; het geluid blijft stil.');renderRadio()};
+  if(TXD.on){}else if(TX.stream){txAutoStop=true;txToggle();txAutoStop=false;txMsg(ONLY?'Klik opnieuw op Tekst om stil uit te schrijven.':'Klik opnieuw op Tekst om met geluid uit te schrijven.')}else if(ONLY)txMsg('Klik op Tekst en deel dit tabblad met tabbladaudio; het geluid blijft stil.');renderRadio()};
 /* only-text mode: transcribe every message up to the current moment, one by one, silently */
 const TXF={};
 let txStart=0;
@@ -1319,25 +1328,37 @@ setInterval(()=>{
   // stuck player (playing but not recording): stop it
   if(!RA.paused&&!TX.rec&&Date.now()-txStart>6000){RA.pause();if(raKey)delete TXF[raKey];raKey=null;raSig='';renderRadio()}
   // diagnostics in the status line
-  if(!TX.rec&&!Object.keys(TXW).length){const todo=S.radio.filter(r=>r.t<=S.t&&!TXT[r.recording_url]).length;
-    const why=!TX.pipe?'spraakmodel laadt nog':!RA.paused?'speler bezig ('+RA.readyState+')':raKey?'bericht starten…':todo?'volgende bericht…':'alles uitgeschreven';
+  if(!TX.rec){const todo=S.radio.filter(r=>r.t<=S.t&&!TXT[r.recording_url]).length,busy=Object.keys(TXW).length;
+    const why=!TX.pipe?'spraakmodel laadt nog':!RA.paused?'speler bezig ('+RA.readyState+')':raKey?'bericht starten…':todo>busy?'volgende bericht…':busy?'tekst maken…':'alles uitgeschreven';
     txMsg(`Alleen tekst · nog ${todo} te gaan · ${why} · audio ${TX.ctx?TX.ctx.state:'-'}${TX.dev?' · '+TX.dev:''}`)}
   // watchdog: a message that never started playing is released again
-  if(raKey&&RA.paused&&!TX.rec&&!Object.keys(TXW).length&&Date.now()-txStart>4000){delete TXF[raKey];raKey=null;raSig='';renderRadio()}
-  if(!TX.pipe||TX.rec||!RA.paused||raKey||Object.keys(TXW).length)return;
-  let next=null;for(let i=S.radio.length-1;i>=0;i--){const r=S.radio[i];if(r.t<=S.t&&!TXT[r.recording_url]&&!TXF[r.recording_url]){next=r;break}}
+  if(raKey&&RA.paused&&!TX.rec&&Date.now()-txStart>4000){delete TXF[raKey];raKey=null;raSig='';renderRadio()}
+  if(!TX.pipe||TX.rec||!RA.paused||raKey||Object.keys(TXW).length>1)return;
+  let next=null;for(let i=S.radio.length-1;i>=0;i--){const r=S.radio[i];if(r.t<=S.t&&!TXT[r.recording_url]&&!TXF[r.recording_url]&&!TXW[r.recording_url]){next=r;break}}
   if(!next)return;
   TXF[next.recording_url]=1;RA.src=next.recording_url;RA.playbackRate=1.25;RA.preservesPitch=true;txStart=Date.now();raKey=next.recording_url;raSig='';renderRadio();
   RA.play().then(()=>{try{TX.ctx.resume()}catch(e){}}).catch(e=>{delete TXF[next.recording_url];raKey=null;raSig='';renderRadio();
     txMsg('De browser houdt het afspelen tegen ('+(e.name||'')+'). Klik één keer ergens in het dashboard, dan gaat het verder.')});
 },400);
+setInterval(async()=>{
+  if(!TXD.on||!TX.pipe||TXD.busy)return;
+  const todo=S.radio.filter(r=>r.t<=S.t&&!TXT[r.recording_url]&&!TXD.fail[r.recording_url]),next=todo[todo.length-1]; // newest first
+  if(!next){txMsg('Tekst via F1 Koppeling · alles uitgeschreven'+(Object.keys(TXD.fail).length?' · '+Object.keys(TXD.fail).length+' bericht(en) lukten niet':''));return}
+  const url=next.recording_url;TXD.busy=true;TXW[url]=1;txVer++;raSig='';renderRadio();txMsg(`Tekst via F1 Koppeling · nog ${todo.length} te gaan`);
+  try{const c=new AbortController();setTimeout(()=>c.abort(),20000);const r=await fetch(F1K+'/f1/radio?u='+encodeURIComponent(url),{signal:c.signal});if(!r.ok)throw new Error((await r.text()).trim()||r.status);
+    const pcm=(await new OfflineAudioContext(1,16000,16000).decodeAudioData(await r.arrayBuffer())).getChannelData(0);
+    TXT[url]=(await txRun(pcm))||'(niet verstaanbaar)';try{localStorage.setItem('f1radiotxt',JSON.stringify(TXT))}catch(e){}}
+  catch(e){TXD.fail[url]=1;if(e.name!=='AbortError'&&/fetch/i.test(e.message)){TXD.ok=null;TXD.on=false;$('rtx').classList.remove('on');txMsg('F1 Koppeling reageert niet meer. Klik op Tekst om het opnieuw te proberen.')}}
+  delete TXW[url];txVer++;raSig='';renderRadio();TXD.busy=false;
+},300);
 document.addEventListener('pointerdown',()=>{if(TX.ctx&&TX.ctx.state!=='running')TX.ctx.resume().catch(()=>{})});
 let txWant=false;try{txWant=localStorage.getItem('f1rtx')==='1'}catch(e){}
 if(txWant){
   setTimeout(txLoadModel,1500); // download/warm up the speech model right away
   $('rtxs').innerHTML='Tekst start bij je eerste klik in het dashboard (kies dan <b>dit tabblad</b> met <b>tabbladaudio</b>).';
-  const first=e=>{if(e.target.closest('#rtx'))return;document.removeEventListener('pointerdown',first,true);if(!TX.stream)txToggle()};
+  const first=e=>{if(e.target.closest('#rtx'))return;document.removeEventListener('pointerdown',first,true);if(!TX.stream&&!TXD.on)txToggle()};
   document.addEventListener('pointerdown',first,true);
+  txdCheck().then(ok=>{if(ok&&!TX.stream&&!TXD.on){document.removeEventListener('pointerdown',first,true);txToggle()}});
 }
 async function txFinish(url){
   if(!TX.rec||TX.url!==url)return;TX.rec=false;const parts=TX.buf;TX.buf=[];
@@ -1349,7 +1370,7 @@ async function txFinish(url){
     const sr=TX.ctx.sampleRate,len=Math.ceil(n*16000/sr),off=new OfflineAudioContext(1,len,16000),b=off.createBuffer(1,n,sr);b.copyToChannel(all,0);
     const s0=off.createBufferSource();s0.buffer=b;s0.connect(off.destination);s0.start();const res=(await off.startRendering()).getChannelData(0);
     while(!TX.pipe&&TX.loading)await new Promise(r=>setTimeout(r,500));if(!TX.pipe)throw new Error('geen model');
-    const out=await TX.pipe(res,{chunk_length_s:30});const t=((out&&out.text)||'').trim();
+    const t=await txRun(res);
     TXT[url]=t||'(niet verstaanbaar)';try{localStorage.setItem('f1radiotxt',JSON.stringify(TXT))}catch(e){}
     txMsg('Tekst staat aan · klaar');
   }catch(e){txMsg('Tekst maken mislukt: '+e.message)}
@@ -1374,7 +1395,7 @@ function renderRadio(){
   const show=list.slice(-40).reverse(),sig=show.length+':'+(show[0]&&show[0].t)+':'+raKey+':'+txVer;if(sig===raSig)return;const first=!raSig;raSig=sig;
   if(!show.length){el.innerHTML=`<div class="dim" style="padding:6px">${S.radio.length?'Nog geen boardradio op dit moment':'Geen boardradio voor deze sessie'}</div>`;return}
   el.innerHTML=show.map((r,i)=>{const d=S.drivers[r.driver_number]||{},lap=lapAt(r.driver_number,r.t),on=raKey===r.recording_url;
-    return `<div class="rmsg${on?' play':''}${i===0&&!first?' new':''}" data-i="${S.radio.indexOf(r)}"><i style="background:${col(d)}"></i><div class="rd"><b>${d.name_acronym||r.driver_number}</b> <small>${fmtClock(r.t)}${lap?' · ronde '+lap:''} · ${d.team_name||''}</small>${TXT[r.recording_url]?`<span class="rt">“${esc(TXT[r.recording_url])}”</span>`:TXW[r.recording_url]?'<span class="rt wait">tekst maken…</span>':(ONLY&&raKey===r.recording_url)?'<span class="rt wait">luisteren…</span>':ONLY?'<span class="rt wait">wacht op tekst</span>':''}</div><button aria-label="Afspelen">${on?'❚❚':'▶'}</button></div>`}).join('');
+    return `<div class="rmsg${on?' play':''}${i===0&&!first?' new':''}" data-i="${S.radio.indexOf(r)}"><i style="background:${col(d)}"></i><div class="rd"><b>${d.name_acronym||r.driver_number}</b> <small>${fmtClock(r.t)}${lap?' · ronde '+lap:''} · ${d.team_name||''}</small>${TXT[r.recording_url]?`<span class="rt">“${esc(TXT[r.recording_url])}”</span>`:TXW[r.recording_url]?'<span class="rt wait">tekst maken…</span>':(ONLY&&raKey===r.recording_url)?'<span class="rt wait">luisteren…</span>':(ONLY||TXD.on)?'<span class="rt wait">wacht op tekst</span>':''}</div><button aria-label="Afspelen">${on?'❚❚':'▶'}</button></div>`}).join('');
 }
 $('rlist').onclick=e=>{if(ONLY)return;const m=e.target.closest('.rmsg');if(!m)return;playRadio(S.radio[+m.dataset.i])};
 function placeRadio(){}
@@ -1754,7 +1775,6 @@ function f1dInit(st,now){ // first look at every car: its mini-sector layout and
 function f1dLap(L){const b=lapSecs(L&&L.BestLapTime&&L.BestLapTime.Value),l=lapSecs(L&&L.LastLapTime&&L.LastLapTime.Value);return b||(l&&l<200?l:95)}
 /* ---------- real positions and telemetry with the user's own F1 TV account, through F1 Koppeling (a web page cannot send the token) ---------- */
 const F1T={on:false,err:'',got:false,st:null,fails:0};
-const F1K='http://127.0.0.1:10102';
 async function f1tStatus(){try{const c=new AbortController();setTimeout(()=>c.abort(),1500);const r=await fetch(F1K+'/f1/status',{signal:c.signal});F1T.st=r.ok?await r.json():null}catch(e){F1T.st=null}return F1T.st}
 async function f1tStart(g){
   Object.assign(F1T,{on:false,err:'',got:false,fails:0});const st=await f1tStatus();if(g!==S.gen||!st||!st.token)return;
@@ -2364,7 +2384,7 @@ function drawMap(order){
   }
   for(const r of order)delete r._uv;
   view=baseView;ctx.setTransform(dpr,0,0,dpr,0,0);
-  if(BATTLE){const t=CAM.label||'Geen gevecht binnen 1,2 s';ctx.font='800 15px "Titillium Web",sans-serif';const tw=ctx.measureText(t).width+28,bx=(view&&view.cx||W/2)-tw/2,by=(TB||60)+6;
+  if(BATTLE){const t=CAM.label||(isRace()?'Geen gevecht binnen 1,2 s':'Gevecht werkt alleen in een race of sprint');ctx.font='800 15px "Titillium Web",sans-serif';const tw=ctx.measureText(t).width+28,bx=(view&&view.cx||W/2)-tw/2,by=(TB||60)+6;
     ctx.fillStyle='rgba(225,6,0,.92)';ctx.beginPath();ctx.roundRect?ctx.roundRect(bx,by,tw,32,8):ctx.rect(bx,by,tw,32);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='left';ctx.fillText(t,bx+14,by+17);}
 }
 let lastRows=0,lastGridLap=-1,lastGridAt=0;

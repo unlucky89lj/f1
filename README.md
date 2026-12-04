@@ -27,6 +27,10 @@ Zonder account schat het dashboard tijdens een F1-sessie de plek van elke auto u
 
 Dit is geen officiële koppeling van F1. Zonder token werkt alles zoals eerst.
 
+## Boardradio als tekst
+
+Klik bij Boardradio op **Tekst**. Een spraakmodel in je browser schrijft de berichten uit (Engels); de tekst blijft op je apparaat. Draait F1 Koppeling (versie 1.3 of nieuwer), dan haalt die de geluidsbestanden op en wordt elk bericht meteen uitgeschreven, in 1 à 2 seconden. Zonder F1 Koppeling deel je dit tabblad met geluid en wordt elk bericht uitgeschreven terwijl het afspeelt.
+
 Data: OpenF1, Jolpica, FIA Formula 2 live timing, RainViewer, Esri, Open-Meteo. Circuitlijnen: bacinger/f1-circuits (MIT).
 
 Ideeën voor het inhaalfilter, de titelstrijd, het racetempo per band en de pitstopvergelijking komen uit [RowanFlynnPilot/f1-dashboard](https://github.com/RowanFlynnPilot/f1-dashboard) (MIT-licentie, © 2026 RowanFlynnPilot). De code is zelf geschreven voor dit dashboard; er is geen code uit dat project overgenomen.
