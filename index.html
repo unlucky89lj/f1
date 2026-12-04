@@ -1440,7 +1440,11 @@ function renderTel(){
   $('telT').style.width=(x?x.th:0)+'%';$('telB').style.width=(x?(x.b>1?100:x.b):0)+'%';$('telR').style.width=(x?Math.min(100,x.r/130):0)+'%';
   $('telD').classList.toggle('on',!!(x&&x.d>=10));
   const c=$('telc'),dpr=DPRX(),W=c.clientWidth,H=c.clientHeight;if(c.width!==W*dpr){c.width=W*dpr;c.height=H*dpr}const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
-  if(!xs.length){g.fillStyle='#8a8f9c';g.font='12px "Titillium Web",sans-serif';g.fillText('Telemetrie laden…',6,H/2);return}
+  if(!xs.length){g.fillStyle='#8a8f9c';g.font='12px "Titillium Web",sans-serif';
+    const msg=S.src==='f2'?['De F2-feed geeft geen telemetrie.']
+      :S.src==='f1d'&&!F1D.tel?(F1T.on?['Telemetrie via je F1 TV-account: wacht op F1…']:['Live telemetrie geeft F1 alleen met F1 TV.','Zet je token in F1 Koppeling (zie Echte beelden).','Na de sessie werkt het ook bij Terugkijken.'])
+      :['Telemetrie laden…'];
+    msg.forEach((m,i)=>g.fillText(m,6,H/2+(i-(msg.length-1)/2)*15));return}
   const X=t=>(t-(S.t-20000))/20000*W;
   const line=(f,col,max)=>{g.beginPath();xs.forEach((p,i)=>{const y=H-2-(f(p)/max)*(H-6);i?g.lineTo(X(p.t),y):g.moveTo(X(p.t),y)});g.strokeStyle=col;g.lineWidth=1.6;g.stroke()};
   line(p=>p.th,'rgba(47,209,107,.7)',100);line(p=>p.b>1?100:p.b,'rgba(255,59,48,.8)',100);line(p=>p.s,'#fff',360);
@@ -1777,7 +1781,8 @@ function f1dLap(L){const b=lapSecs(L&&L.BestLapTime&&L.BestLapTime.Value),l=lapS
 const F1T={on:false,err:'',got:false,st:null,fails:0};
 async function f1tStatus(){try{const c=new AbortController();setTimeout(()=>c.abort(),1500);const r=await fetch(F1K+'/f1/status',{signal:c.signal});F1T.st=r.ok?await r.json():null}catch(e){F1T.st=null}return F1T.st}
 async function f1tStart(g){
-  Object.assign(F1T,{on:false,err:'',got:false,fails:0});const st=await f1tStatus();if(g!==S.gen||!st||!st.token)return;
+  Object.assign(F1T,{on:false,err:'',got:false,fails:0});const st=await f1tStatus();if(g!==S.gen)return;
+  if(!st||!st.token){const w=setInterval(async()=>{const s=await f1tStatus();if(g!==S.gen||F1T.on){clearInterval(w);return}if(s&&s.token){clearInterval(w);F1T.on=true;S.polls.push(setInterval(f1tPoll,1000))}},10000);S.polls.push(w);return}
   F1T.on=true;S.polls.push(setInterval(f1tPoll,1000));
 }
 async function f1tPoll(){
