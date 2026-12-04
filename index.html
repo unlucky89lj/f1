@@ -159,7 +159,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
 #onb{position:absolute;right:12px;top:64px;z-index:6;width:min(420px,46%);background:#000;border:1px solid #333846;border-radius:12px;overflow:hidden;display:none;box-shadow:0 8px 24px #000a}
 #onb.on{display:block}#onb .ot{display:flex;gap:4px;align-items:center;padding:5px;background:#111319}#onb .ot button{background:#1c1f27;border:1px solid #333846;color:#aab;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:700;cursor:pointer}
 #onb.act{border-color:#ffd400;box-shadow:0 0 0 2px #ffd40066,0 8px 24px #000a}#onb #onbX{margin-left:6px;padding:1px 8px}
-#mvb.on{background:#7c3aed;border-color:#7c3aed;color:#fff}#mvb.wait{opacity:.7}#onb #onbMV{background:#7c3aed;border-color:#7c3aed;color:#fff;display:none}#onb.mv #onbMV{display:inline-block}
+#mvbox a.btn{color:inherit;text-decoration:none}#mvb.on{background:#7c3aed;border-color:#7c3aed;color:#fff}#mvb.wait{opacity:.7}#onb #onbMV{background:#7c3aed;border-color:#7c3aed;color:#fff;display:none}#onb.mv #onbMV{display:inline-block}
 #mvbox{position:absolute;left:50%;transform:translateX(-50%);top:64px;z-index:7;width:min(380px,90%);background:#111319;border:1px solid #7c3aed;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.45;display:none;box-shadow:0 8px 24px #000a}#mvbox.on{display:block}#mvbox b{color:#c4b5fd}#mvbox ol{margin:6px 0 6px 18px;padding:0}#mvbox .r{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}#mvbox label{display:flex;gap:6px;align-items:center;margin-top:4px}
 #onb .ot button.on{background:#e10600;border-color:#e10600;color:#fff}#onb .ot span{margin-left:auto;font-size:12px;font-weight:700;padding-right:4px}
 #onbc{display:block;width:100%;aspect-ratio:16/9}#onb small{position:absolute;left:8px;bottom:5px;font-size:10px;color:rgba(255,255,255,.55)}
@@ -1333,9 +1333,9 @@ function battleTarget(W,H){
 /* ---------- onboard / overhead view of the battle (rebuilt from positions, not video) ---------- */
 let ONBM='helm',ACT=null,ACTPREV=null;
 /* ---------- real F1 TV video through MultiViewer's local API (needs MultiViewer + F1 TV Pro on this computer) ---------- */
-const MV={made:new Set(),on:false,ok:false,err:'',players:[],clock:null,auto:true,follow:true,tv:true,tvFail:0,mine:null,mineDn:null,lastSwap:0,want:null,wantAt:0,timer:null,sess:null};
-try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.auto=o.auto;if(o.follow!=null)MV.follow=o.follow;if(o.tv!=null)MV.tv=o.tv;MV.offs=o.offs||{};MV.wasOn=!!o.on}catch(e){MV.offs={}}
-const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,tv:MV.tv,offs:MV.offs,on:MV.on}))}catch(e){}};
+const MV={made:new Set(),on:false,ok:false,err:'',players:[],clock:null,auto:true,follow:true,tv:true,only:true,tvFail:0,mine:null,mineDn:null,lastSwap:0,want:null,wantAt:0,timer:null,sess:null};
+try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.auto=o.auto;if(o.follow!=null)MV.follow=o.follow;if(o.tv!=null)MV.tv=o.tv;if(o.only!=null)MV.only=o.only;MV.offs=o.offs||{};MV.wasOn=!!o.on}catch(e){MV.offs={}}
+const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,tv:MV.tv,only:MV.only,offs:MV.offs,on:MV.on}))}catch(e){}};
 async function mvq(query,variables){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),5000);const r=await fetch('http://127.0.0.1:10102/api/graphql',{signal:ctl.signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables})});clearTimeout(to);const j=await r.json();if(j.errors)throw new Error(j.errors[0].message);return j.data}
 async function mvPoll(){
   try{const d=await mvq('{ players { id type state { paused currentTime } driverData { driverNumber tla } streamData { contentId meetingKey sessionKey title } } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }');
@@ -1364,7 +1364,7 @@ async function mvOnboard(dn,force){ // open (or swap to) the real onboard of thi
   mvUI()}
 function mvTick(){ // called from the loop: follow clock and swap onboard on battles / overtakes
   if(!MV.on||S.src==='f2')return;mvSyncTime();const p=window.ONBPAIR;
-  if(!MV.auto||!p){MV.cnt={};MV.wantAt=0;return}const now=performance.now();MV.cnt=MV.cnt||{};MV.cnt[p[1]]=(MV.cnt[p[1]]||0)+1;if(!MV.wantAt)MV.wantAt=now;
+  if(!(MV.auto||MV.only)||!p){MV.cnt={};MV.wantAt=0;return}const now=performance.now();MV.cnt=MV.cnt||{};MV.cnt[p[1]]=(MV.cnt[p[1]]||0)+1;if(!MV.wantAt)MV.wantAt=now;
   if(now-MV.wantAt>1500){let best=null,bc=0;for(const k in MV.cnt)if(MV.cnt[k]>bc){bc=MV.cnt[k];best=k}MV.cnt={};MV.wantAt=now;if(best)mvOnboard(best)}}
 function mvUI(){
   const b=$('mvb');b.classList.toggle('on',MV.on&&MV.ok);b.classList.toggle('wait',MV.on&&!MV.ok);b.textContent=MV.on?(MV.ok?'Echte beelden ✓':'Echte beelden …'):'Echte beelden';
@@ -1380,9 +1380,10 @@ function mvUI(){
       <label><input type="checkbox" id="mvFollow" ${MV.follow?'checked':''}> Dashboard loopt gelijk met MultiViewer (zelfde sessie en tijd)</label>
       <label><input type="checkbox" id="mvTv" ${MV.tv?'checked':''}> Data uit F1 TV halen als de Live Timing open staat (live en terugkijken, zonder OpenF1)</label>
       ${MV.clock?'<small style="color:#86efac">Tijd komt uit de Live Timing van MultiViewer.</small>':`<small style="color:#cbd5e1">${S.sess&&MV.offs[S.sess.session_key]!=null?'Gelijkgezet met de video.':'Voor gelijk lopen: open Live Timing in MultiViewer, of zet het dashboard op hetzelfde moment als de video en klik:'}</small><div class="r"><button class="btn" id="mvSync">Nu gelijk met de video</button></div>`}`)+
+    `<label><input type="checkbox" id="mvOnly" ${MV.only?'checked':''}> Alleen echte beelden: geen nagebouwde helmcamera. Bij een gevecht of inhaalactie opent de echte onboard in MultiViewer</label>`+
     `<div class="r"><button class="btn" id="mvOff">${MV.on?'Uitzetten':'Aanzetten'}</button><button class="btn" id="mvClose">Sluiten</button>${MV.ok||MV.helper?'<button class="btn" id="mvQuit">F1 Koppeling stoppen</button>':''}</div>`;
   const sv=mvSave;const ms=$('mvSync');if(ms)ms.onclick=()=>{const v=mvVideo();if(v&&S.sess){MV.offs[S.sess.session_key]=S.t-v.t;mvSave();mvUI()}};
-  const a=$('mvAuto');if(a)a.onchange=()=>{MV.auto=a.checked;sv()};const f=$('mvFollow');if(f)f.onchange=()=>{MV.follow=f.checked;sv()};const tv=$('mvTv');if(tv)tv.onchange=()=>{MV.tv=tv.checked;sv()};
+  const a=$('mvAuto');if(a)a.onchange=()=>{MV.auto=a.checked;sv()};const f=$('mvFollow');if(f)f.onchange=()=>{MV.follow=f.checked;sv()};const tv=$('mvTv');if(tv)tv.onchange=()=>{MV.tv=tv.checked;sv()};const on=$('mvOnly');if(on)on.onchange=()=>{MV.only=on.checked;sv()};
   $('mvOff').onclick=()=>{MV.on=!MV.on;if(MV.on)mvStart();else mvStop();mvUI()};$('mvClose').onclick=()=>{box.classList.remove('on')};const q=$('mvQuit');if(q)q.onclick=()=>{fetch('http://127.0.0.1:10102/quit',{method:'POST'}).catch(()=>{});mvStop();mvUI()};
 }
 /* ---------- live data from MultiViewer's F1 live timing (uses the user's F1 TV Pro inside MultiViewer) ---------- */
@@ -1628,7 +1629,7 @@ function hash1(n){const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor
 function drawOnboard(){
   const el=$('onb'),act=ACT&&S.t<ACT.until&&S.t>=ACT.at-1000?ACT:null;if(!act&&ACT){ACT=null;el.classList.remove('act')}
   const gOf=dn=>{const r=(lastRows||[]).find(x=>String(x.dn)===String(dn));return r&&r.iv&&typeof r.iv.int==='number'?r.iv.int:0};
-  const pair=act?[act.a,act.b,gOf(act.b)]:BATTLE?CAM.pair:null;window.ONBPAIR=pair;if(!pair||curView!=='map'){el.classList.remove('on');return}el.classList.add('on');
+  const pair=act?[act.a,act.b,gOf(act.b)]:BATTLE?CAM.pair:null;window.ONBPAIR=pair;if(!pair||curView!=='map'||MV.only){el.classList.remove('on');return}el.classList.add('on');
   const [dA,dB,gap]=pair,lead=S.drivers[dA]||{},chase=S.drivers[dB]||{};
   $('onbN').innerHTML=(act?'<b style="color:#ffd400">INHAALACTIE</b> · ':'')+`<span style="color:${col(chase)}">${chase.name_acronym||dB}</span> achter <span style="color:${col(lead)}">${lead.name_acronym||dA}</span> · ${gap.toFixed(1)} s`;
   const c=$('onbc'),dpr=DPRX(),W=c.clientWidth,H=c.clientHeight;if(!W||!H)return;if(c.width!==Math.round(W*dpr)){c.width=Math.round(W*dpr);c.height=Math.round(H*dpr)}
