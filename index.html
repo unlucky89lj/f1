@@ -547,7 +547,7 @@ async function slowPoll(first){
 }
 
 /* ---------- championship ---------- */
-async function loadChamp(sk){
+async function loadChamp(sk,latest){
   try{
     let d=await api('championship_drivers','session_key='+sk),tm=[];
     if(!d.length)return;
@@ -558,12 +558,29 @@ async function loadChamp(sk){
     S.champ={d,tm,names,sk,t:T(ss.date_start)||0,label:`${ss.country_name||''} ${NL[ss.session_name]||ss.session_name||''}`.trim()};
     try{const nm={};for(const k in names){const x=names[k];nm[k]={full_name:x.full_name,name_acronym:x.name_acronym,team_name:x.team_name,team_colour:x.team_colour}}localStorage.setItem('f1champ',JSON.stringify({...S.champ,names:nm}))}catch(e){}
     renderStand();
-  }catch(e){if(!S.champ)try{S.champ=JSON.parse(localStorage.getItem('f1champ')||'null')}catch(x){} // remembered: OpenF1 is locked during live sessions
+  }catch(e){if(S.mode==='live'&&S.champ&&String(S.champ.sk).startsWith('jol')){renderStand();return} // does not change during the race
+    if(latest||S.mode==='live')try{const jc=await jolpicaChamp((S.sess&&S.sess.year)||new Date().getFullYear());if(jc){S.champ=jc;renderStand();return}}catch(x){}
+    if(!S.champ)try{S.champ=JSON.parse(localStorage.getItem('f1champ')||'null')}catch(x){} // remembered: OpenF1 is locked during live sessions
     if(S.champ)renderStand();else $('stand').innerHTML='<p class="dim">WK-stand niet beschikbaar ('+e.message+')</p>'}
 }
+// Jolpica (successor of Ergast): F1 standings without OpenF1. A browser may read it, and it is not locked during live sessions
+const JOLCOL={mercedes:['Mercedes','27F4D2'],ferrari:['Ferrari','E8002D'],red_bull:['Red Bull Racing','3671C6'],mclaren:['McLaren','FF8000'],rb:['Racing Bulls','6692FF'],alpine:['Alpine','0093CC'],haas:['Haas F1 Team','B6BABD'],audi:['Audi','F50537'],williams:['Williams','64C4FF'],aston_martin:['Aston Martin','229971'],cadillac:['Cadillac','A6A6A6']};
+async function jolpicaChamp(y){
+  const j=async p=>{const r=await fetch('https://api.jolpi.ca/ergast/f1/'+y+'/'+p+'/?limit=100');if(!r.ok)throw new Error('Jolpica '+r.status);return (await r.json()).MRData};
+  const [ds,cs,rs]=await Promise.all([j('driverstandings'),j('constructorstandings'),j('races')]);
+  const L=ds.StandingsTable.StandingsLists[0];if(!L)return null;
+  const at=(d,tm)=>Date.parse(d+'T'+(tm||'12:00:00Z'))||0,races=rs.RaceTable.Races||[],race=races.find(r=>r.round===L.round)||{},t=at(race.date,race.time);
+  const rest=[];for(const r of races){if(+r.round<=+L.round)continue;const loc=(r.Circuit&&r.Circuit.Location||{}).locality||r.raceName;
+    if(r.Sprint)rest.push({n:'sprint '+loc,max:8,P:PTS_S,at:at(r.Sprint.date,r.Sprint.time)});rest.push({n:'race '+loc,max:25,P:PTS_R,at:at(r.date,r.time)})}
+  const names={},d=L.DriverStandings.map(s=>{const D=s.Driver,dn=+D.permanentNumber||0,c=(s.Constructors||[])[0]||{},k=JOLCOL[c.constructorId]||[c.name,'888888'],o=S.drivers[dn];
+    names[dn]=o&&o.team_colour?o:{full_name:D.givenName+' '+D.familyName,name_acronym:D.code||D.familyName.slice(0,3).toUpperCase(),team_name:k[0],team_colour:k[1]};
+    return {driver_number:dn,points_current:+s.points,points_start:+s.points,position_current:+s.position,wins:+s.wins}});
+  const tm=((cs.StandingsTable.StandingsLists[0]||{}).ConstructorStandings||[]).map(s=>{const k=JOLCOL[s.Constructor.constructorId]||[s.Constructor.name];return {team_name:k[0],points_current:+s.points,points_start:+s.points,position_current:+s.position}});
+  return {d,tm,names,sk:'jol'+y+'-'+L.round,t,rest,label:`ronde ${L.round}, ${race.raceName||''} (bron: Jolpica)`}}
 async function latestChamp(){
   const n=Date.now();const races=S.sessions.filter(s=>s.session_type==='Race'&&T(s.date_end)+18e5<n);
-  for(let i=races.length-1;i>=Math.max(0,races.length-3);i--){await loadChamp(races[i].session_key);if(S.champ)return}
+  for(let i=races.length-1;i>=Math.max(0,races.length-3);i--){await loadChamp(races[i].session_key,i===races.length-1);if(S.champ)return}
+  if(!S.champ)try{const jc=await jolpicaChamp(new Date().getFullYear());if(jc){S.champ=jc;renderStand()}}catch(e){}
 }
 function mv(a,b){if(a==null||b==null||a===b)return '<td class="mv dim">–</td>';return a>b?`<td class="mv up">▲${a-b}</td>`:`<td class="mv down">▼${b-a}</td>`}
 function renderStand(){
@@ -575,7 +592,7 @@ function renderStand(){
   const teamCol={};for(const k in c.names)teamCol[c.names[k].team_name]=col(c.names[k]);
   const tm=[...c.tm].sort((a,b)=>a.position_current-b.position_current).map(r=>{const g=r.points_current-(r.points_start||0);
     return `<tr><td class="pos">${r.position_current}</td>${mv(r.position_start,r.position_current)}<td><span class="drv"><i style="background:${teamCol[r.team_name]||'#888'}"></i>${r.team_name}</span></td><td class="gain">${g>0?'+'+g:''}</td><td class="pts">${r.points_current}</td></tr>`}).join('');
-  $('stand').innerHTML=f1Title(c)+`<div class="stand"><div><h2>Coureurs</h2><h3>Na: ${c.label} · groen = punten deze race</h3><table class="st">${dr}</table></div>
+  $('stand').innerHTML=f1Title(c)+`<div class="stand"><div><h2>Coureurs</h2><h3>Na: ${c.label}${String(c.sk).startsWith("jol")?"":" · groen = punten deze race"}</h3><table class="st">${dr}</table></div>
   <div><h2>Constructeurs</h2><h3>Na: ${c.label}</h3><table class="st">${tm||'<tr><td class="dim">Geen data</td></tr>'}</table></div></div>`;
 }
 
@@ -617,10 +634,11 @@ function titleBox(list,ev,proj,src){ // list [{dn,ab,name,c,pts,out}], ev [{n,ma
     <p class="dim tfn">Bij gelijke punten wint wie de meeste races won.${ev.some(e=>e.x)?' '+ev.filter(e=>e.x).map(e=>e.x).join(' '):''}</p></div>`}
 function projFrom(P){const o={};for(const r of lastRows||[])if(r.p)o[r.dn]=ptsAt(P,r.p);return o}
 function f1Title(c){ // from the OpenF1 standings after race c.sk
-  const ss=S.sessions||[],t0=c.t||0,ev=ss.filter(s=>s.session_type==='Race'&&T(s.date_start)>t0).map(s=>{const sp=/sprint/i.test(s.session_name);
-    return {n:sp?`sprint ${s.location||''}`:`race ${s.location||s.country_name||''}`,max:sp?8:25,P:sp?PTS_S:PTS_R,sk:s.session_key,now:S.sess&&S.sess.session_key===s.session_key&&S.mode==='live'}});
+  const ss=S.sessions||[],t0=c.t||0;let ev=ss.filter(s=>s.session_type==='Race'&&T(s.date_start)>t0).map(s=>{const sp=/sprint/i.test(s.session_name);
+    return {n:sp?`sprint ${s.location||''}`:`race ${s.location||s.country_name||''}`,max:sp?8:25,P:sp?PTS_S:PTS_R,sk:s.session_key,at:T(s.date_start),now:!!S.sess&&S.mode==='live'&&(S.sess.session_key===s.session_key||Math.abs(T(S.sess.date_start)-T(s.date_start))<4*36e5)}});
+  const st=S.sess&&T(S.sess.date_start);if(!ev.length&&c.rest)ev=c.rest.filter(e=>e.at>t0).map(e=>({...e,now:S.mode==='live'&&isRace()&&st&&Math.abs(st-e.at)<4*36e5}));
   const list=c.d.map(r=>{const x=c.names[r.driver_number]||{};return {dn:r.driver_number,ab:x.name_acronym||('#'+r.driver_number),name:x.full_name||x.name_acronym||('#'+r.driver_number),c:col(x),pts:r.points_current}});
-  const cur=ev.find(e=>S.sess&&e.sk===S.sess.session_key&&isRace());
+  const cur=ev.find(e=>S.sess&&isRace()&&(e.now||e.sk===S.sess.session_key));
   return titleBox(list,ev.map(e=>({...e,n:e.n.trim()})),cur?projFrom(cur.P):null,'na '+c.label)}
 function f2Sprint(){try{const v=JSON.parse(localStorage.getItem('f2sprint')||'null');return v&&v.key===F2STAND.key?v:null}catch(e){return null}}
 function f2SaveSprint(d,lines){ // remember the Abu Dhabi sprint result: on Sunday the F2 feed shows only the feature race
