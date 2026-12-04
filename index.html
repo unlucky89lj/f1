@@ -320,7 +320,7 @@ async function takeSlot(){
     const t=Math.max(now,slot);if(stamps.length<lim){slot=t+gap;stamps.push(t);if(t>now)await sleep(t-now);return}
     await sleep(60000-(now-stamps[0])+50)}
 }
-const LOCKMSG='er rijdt nu een live sessie. OpenF1 laat dan alleen betalende accounts toe, ook voor oude races. Kijk live via MultiViewer (Echte beelden, dan Live) of probeer het na de sessie';
+const LOCKMSG='er rijdt nu een live sessie. OpenF1 laat dan alleen betalende accounts toe, ook voor oude races. Klik op Live: dan komen de live gegevens rechtstreeks van F1';
 function liveNow(){ // is an F1 session running now, according to the (remembered) calendar?
   const n=Date.now();let ss=S.sessions||[];if(!ss.length)try{ss=JSON.parse(localStorage.getItem('cal'+new Date().getFullYear())||'[]')}catch(e){}
   return ss.some(s=>T(s.date_start)-9e5<n&&T(s.date_end)+36e5>n)}
@@ -385,7 +385,7 @@ async function loadYear(y){
 
 /* ---------- loading a session ---------- */
 function reset(){
-  stopPolls();f2Close();S.src=null;S.gen++;try{f2UI()}catch(e){}S.playing=false;$('play').textContent='▶';
+  stopPolls();f2Close();f1dClose();S.src=null;S.gen++;try{f2UI()}catch(e){}S.playing=false;$('play').textContent='▶';
   Object.assign(S,{ot:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
 }
 function setDrivers(arr){for(const d of arr)S.drivers[d.driver_number]=d}
@@ -1284,7 +1284,7 @@ const TEL={dn:null,ch:new Map(),pend:new Set(),at:new Map()};
 function telNeed(){
   const dn=S.sel||(window.ONBPAIR&&curView==='map'?ONBPAIR[1]:null);if(!dn||!S.sess){$('tel').classList.remove('on');return}
   if(TEL.dn!==dn){TEL.dn=dn;TEL.ch.clear();TEL.pend.clear()}
-  if(S.src==='mv'||S.src==='f2')return; // telemetry then comes from MultiViewer (mvIngestCar); F2 has none
+  if(S.src==='mv'||S.src==='f2'||S.src==='f1d')return; // telemetry then comes from MultiViewer (mvIngestCar); F2 has none
   const k=Math.floor((S.t-S.t0)/CH),g=S.gen;
   for(const i of [k,k+1]){const a=S.t0+i*CH,stale=S.mode==='live'&&Date.now()-(TEL.at.get(i)||0)>3000&&a+CH>Date.now()-5000;
     if((TEL.ch.has(i)&&!stale)||TEL.pend.has(i)||a>Date.now())continue;TEL.pend.add(i);
@@ -1345,7 +1345,7 @@ async function mvPoll(){
     const sp=MV.players.find(p=>p.streamData&&p.streamData.sessionKey);MV.sess=sp?sp.streamData.sessionKey:null;
     // Live Timing open in MultiViewer: take the data from F1 TV, live and when watching back (OpenF1 is then not needed)
     if(MV.follow&&MV.tv&&MV.clock&&MV.clock.trackTime&&S.src!=='mv'&&S.mode!=='live'&&!MV.starting&&Date.now()-MV.tvFail>30000&&String(MV.sess)!==String(MV.userStop))startMvLive();
-    else if(!(MV.tv&&MV.clock&&MV.clock.trackTime)&&S.src!=='mv'&&S.src!=='f2'&&MV.sess&&(!S.sess||String(MV.sess)!==String(S.sess.session_key))&&MV.follow&&MV.loadingKey!==MV.sess){MV.loadingKey=MV.sess;api('sessions','session_key='+MV.sess).then(a=>{if(a&&a[0])loadSession(a[0])}).catch(()=>{})}
+    else if(!(MV.tv&&MV.clock&&MV.clock.trackTime)&&S.src!=='mv'&&S.src!=='f2'&&S.src!=='f1d'&&MV.sess&&(!S.sess||String(MV.sess)!==String(S.sess.session_key))&&MV.follow&&MV.loadingKey!==MV.sess){MV.loadingKey=MV.sess;api('sessions','session_key='+MV.sess).then(a=>{if(a&&a[0])loadSession(a[0])}).catch(()=>{})}
   }catch(e){MV.ok=false;MV.err=e.message||String(e);MV.blocked=false;MV.helper=false;
     try{const c2=new AbortController();setTimeout(()=>c2.abort(),2500);const h=await fetch('http://127.0.0.1:10102/status',{signal:c2.signal});MV.helper=h.ok}catch(e3){}
     if(!MV.helper)try{await fetch('http://127.0.0.1:10101/api/graphql',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:'{}'});MV.blocked=true}catch(e2){}}
@@ -1409,6 +1409,8 @@ const lapSecs=v=>{if(!v)return null;const m=String(v).match(/^(?:(\d+):)?(\d+(?:
 const gapVal=v=>{if(v==null||v==='')return null;const x=String(v).trim();if(/LAP/i.test(x))return x.startsWith('+')?x:'+'+x;const n=parseFloat(x.replace('+',''));return isNaN(n)?null:n};
 const vals=o=>Array.isArray(o)?o:o&&typeof o==='object'?Object.keys(o).filter(k=>!k.startsWith('_')).sort((a,b)=>a-b).map(k=>o[k]):[];
 async function mvState(){return (await mvq('{ f1LiveTimingState { SessionInfo DriverList TimingData TimingAppData RaceControlMessages TrackStatus WeatherData LapCount Position TeamRadio } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }'))}
+function mvSessFromInfo(si){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
+  return {session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:si.StartDate?+String(si.StartDate).slice(0,4):new Date().getFullYear()}}
 async function startMvLive(){
   if(MV.starting)return;reset();S.mode='live';S.src='mv';setLive(true);const g=S.gen;Object.assign(MVL,MVL_FRESH());MV.starting=true;
   try{
@@ -1416,8 +1418,7 @@ async function startMvLive(){
     const d=await mvState(),st=d.f1LiveTimingState,si=st&&st.SessionInfo;if(!si)throw new Error('open de Live Timing in MultiViewer');
     MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now();
     let sess=null;try{sess=(await api('sessions','session_key='+si.Key))[0]}catch(e){}
-    if(!sess){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
-      sess={session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:si.StartDate?+String(si.StartDate).slice(0,4):new Date().getFullYear()}}
+    if(!sess)sess=mvSessFromInfo(si);
     if(g!==S.gen)return;S.sess=sess;S.t0=T(sess.date_start)||Date.now()-36e5;S.t1=T(sess.date_end)||Date.now()+36e5;MVL.sessPath=si.Path;
     MVL.fromCache=loadSavedTrack(); // a remembered outline now; replaced by this session's own lap once one is complete
     try{initRadarMap()}catch(e){}
@@ -1447,6 +1448,10 @@ function mvIngest(st,now0){
     const gp=gapVal(L.GapToLeader),it=gapVal(L.IntervalToPositionAhead&&L.IntervalToPositionAhead.Value),key=gp+'|'+it;
     if((gp!=null||it!=null||p===1)&&MVL.lastIv[dn]!==key){MVL.lastIv[dn]=key;iv.push({date:nowIso,driver_number:dn,gap_to_leader:p===1?0:gp,interval:p===1?0:it})}
     const n=+L.NumberOfLaps||0,ls=MVL.laps[dn]||(MVL.laps[dn]={n:null,list:[]});
+    if(ls.n==null&&!ls.list.length){ // joining mid-session: keep the best and last lap the timing still shows
+      const bl=+(L.BestLapTime&&L.BestLapTime.Lap),bv=lapSecs(L.BestLapTime&&L.BestLapTime.Value),lv=lapSecs(L.LastLapTime&&L.LastLapTime.Value);
+      if(bl&&bv&&bl<=n)ls.list.push({driver_number:dn,lap_number:bl,date_start:new Date(now-90000-bv*1000).toISOString(),lap_duration:bv,is_pit_out_lap:false});
+      if(n&&lv&&bl!==n)ls.list.push({driver_number:dn,lap_number:n,date_start:new Date(now-30000-lv*1000).toISOString(),lap_duration:lv,is_pit_out_lap:false})}
     if(ls.n==null){ls.n=n;ls.list.push({driver_number:dn,lap_number:n+1,date_start:nowIso,lap_duration:null,is_pit_out_lap:!!L.PitOut});lapsChanged=true}
     else if(n>ls.n){const dur=lapSecs(L.LastLapTime&&L.LastLapTime.Value),cur=ls.list[ls.list.length-1];
       if(cur&&cur.lap_number===n){cur.lap_duration=dur;if(dur)cur.date_start=new Date(now-dur*1000).toISOString()}
@@ -1507,7 +1512,7 @@ function f2Circuit(rd){
   const ks=Object.keys(CDB.map);for(const v of [rd.Race,rd.Circuit]){const a=nrm(v);const k=a&&ks.find(k=>a.includes(nrm(k))||nrm(k).includes(a));if(k)return k}
   return rd.Race||rd.Circuit||'';
 }
-function f2Track(){ // an F1 outline seen earlier on this device, otherwise the real circuit line, run in racing direction from the finish line
+function geoTrack(){ // an F1 outline seen earlier on this device, otherwise the real circuit line, run in racing direction from the finish line
   if(loadSavedTrack())return;const id=CDB.map[S.sess.circuit_short_name],g=id&&CDB.geo[id];if(!g)return;
   let la=0,lo=0;for(const [a,b] of g){la+=a;lo+=b}la/=g.length;lo/=g.length;const M=111320,cl=Math.cos(la*Math.PI/180);
   let pts=resample(g.map(([a,b])=>[(b-lo)*M*cl,(a-la)*M]),600);const d=GEODIR[id];
@@ -1524,7 +1529,7 @@ function f2Setup(d,key){
   S.sess={session_key:key,f2:true,session_name:name,session_type:/race/i.test(name)?'Race':name,country_name:rd.Country||'',location:rd.Race||rd.Circuit||'',
     circuit_short_name:f2Circuit(rd),date_start:iso(t0),date_end:iso(Math.max(t0,Date.now())+rem*1000),year:+rd.Season||new Date().getFullYear()};
   S.t0=t0;S.t1=T(S.sess.date_end);S.t=Date.now()-1500;
-  f2Track();try{initRadarMap()}catch(e){}
+  geoTrack();try{initRadarMap()}catch(e){}
 }
 function f2Ingest(d,now){
   const dt=d.data||[],head=dt[1]||{},lines=dt[2]||{},rd=(d.racedetailsfeed||[])[1]||{},key='f2:'+[rd.Season,rd.Round,head.Session||rd.Session].join(':');
@@ -1534,13 +1539,8 @@ function f2Ingest(d,now){
   for(const k in lines){const L=lines[k],dr=L&&L.driver||{},dn=+dr.RacingNumber;if(!dn)continue;const tm=F2TM[dn]||['','888888'],full=f2Name(dr.FullName),sp=full.split(' ');
     dl[dn]={RacingNumber:dn,Tla:dr.TLA,FullName:full,FirstName:sp[0],LastName:sp.slice(1).join(' '),BroadcastName:dr.BroadcastName,TeamName:tm[0],TeamColour:tm[1]};
     const n=+(L.laps||{}).Value||0,st=L.status||{};
-    tl[dn]={Position:(L.position||{}).Value,GapToLeader:(L.gapP||{}).Value,IntervalToPositionAhead:{Value:(L.intervalP||{}).Value},NumberOfLaps:n,LastLapTime:{Value:(L.last||{}).Value},PitOut:!!st.PitOut};
-    sv[dn]=[0,1,2].map(i=>{const s=(L.sectors||[]).find(x=>x&&+x.Id===i+1);return s?lapSecs(s.Value):null});
-    if(!MVL.laps[dn]){ // first look at this car: keep its best and last lap, the feed has no history
-      const list={},bl=+(L.best||{}).Lap,bv=lapSecs((L.best||{}).Value),lv=lapSecs((L.last||{}).Value);
-      if(bl&&bv&&bl<=n)list[bl]={driver_number:dn,lap_number:bl,date_start:iso(now-90000-bv*1000),lap_duration:bv,is_pit_out_lap:false};
-      if(n&&lv&&!list[n])list[n]={driver_number:dn,lap_number:n,date_start:iso(now-30000-lv*1000),lap_duration:lv,is_pit_out_lap:false};
-      MVL.laps[dn]={n:null,list:Object.values(list)}}}
+    tl[dn]={Position:(L.position||{}).Value,GapToLeader:(L.gapP||{}).Value,IntervalToPositionAhead:{Value:(L.intervalP||{}).Value},NumberOfLaps:n,LastLapTime:{Value:(L.last||{}).Value},BestLapTime:{Value:(L.best||{}).Value,Lap:(L.best||{}).Lap},PitOut:!!st.PitOut};
+    sv[dn]=[0,1,2].map(i=>{const s=(L.sectors||[]).find(x=>x&&+x.Id===i+1);return s?lapSecs(s.Value):null});}
   const w=d.weatherfeed&&d.weatherfeed[1];
   mvIngest({DriverList:dl,TimingData:{Lines:tl},WeatherData:w?{AirTemp:w.airtemp,TrackTemp:w.tracktemp,Humidity:w.humidity,Pressure:w.pressure,Rainfall:w.rainfall,WindSpeed:w.windspeed,WindDirection:w.winddir}:null},now);
   // commentary as messages (they never set flags), track status as flag messages
@@ -1565,11 +1565,11 @@ function f2Ingest(d,now){
   if(!F2.fails)status(F2.head);
 }
 function f2Exp(c,i){return c.sv[i]||F2.best[i]||30}
-function f2At(fr){const L=CUM[CUM.length-1],d=((fr%1)+1)%1*L;let lo=0,hi=CUM.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(CUM[m]<=d)lo=m;else hi=m}
+function trackAt(fr){const L=CUM[CUM.length-1],d=((fr%1)+1)%1*L;let lo=0,hi=CUM.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(CUM[m]<=d)lo=m;else hi=m}
   const a=S.track[lo%S.track.length],b=S.track[hi%S.track.length],f=(d-CUM[lo])/((CUM[hi]-CUM[lo])||1);return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}
 function f2Place(){ // every half second: a point per car on track, from the last sector crossing and its own sector time
   if(S.src!=='f2'||S.track.length<50||CUM.length<2)return;const now=Date.now(),St=[0,F2.bnd[0],F2.bnd[1]],En=[F2.bnd[0],F2.bnd[1],1],out=[];
-  for(const dn in F2.cars){const c=F2.cars[dn];if(c.b==null||c.b<0)continue;const p=Math.min(.985,Math.max(0,(now-c.tb)/(f2Exp(c,c.b)*1000))),[x,y]=f2At(St[c.b]+(En[c.b]-St[c.b])*p);
+  for(const dn in F2.cars){const c=F2.cars[dn];if(c.b==null||c.b<0)continue;const p=Math.min(.985,Math.max(0,(now-c.tb)/(f2Exp(c,c.b)*1000))),[x,y]=trackAt(St[c.b]+(En[c.b]-St[c.b])*p);
     out.push({date:iso(now),driver_number:+dn,x,y})}
   if(out.length)addLoc(out);
 }
@@ -1587,6 +1587,82 @@ async function startF2(){
   catch(e){if(g===S.gen){reset();S.mode='idle';status('F2 live timing lukt niet: '+e.message,true)}return}
   finally{F2.busy=false}
   S.polls.push(setInterval(f2Poll,1000),setInterval(f2Place,500));f2Place();renderAll(true);togglePlay(true);
+}
+/* ---------- F1 live straight from F1's own live timing (works without MultiViewer, also on a phone). Without an F1 TV account it gives timing,
+   tyres, race control, weather and team radio, but no car positions: those are estimated from the mini-sectors each car passes ---------- */
+const F1D={ws:null,st:{},cars:{},off:null,N:0,ping:null,dirty:false,init:true,retry:0};
+const F1D_TOPICS=['SessionInfo','SessionStatus','DriverList','TimingData','TimingAppData','TimingStats','RaceControlMessages','TrackStatus','WeatherData','LapCount','ExtrapolatedClock','TeamRadio','Heartbeat'];
+function f1dMerge(t,d){for(const k in d){if(k==='_kf'||k==='_deleted')continue;const v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v)&&t[k]&&typeof t[k]==='object')f1dMerge(t[k],v);else t[k]=v}}
+function f1dClose(){const ws=F1D.ws;F1D.ws=null;clearInterval(F1D.ping);if(ws)try{ws.onclose=null;ws.close()}catch(e){}}
+function f1dConnect(){return new Promise((res,rej)=>{
+  f1dClose();const RS='\x1e',ws=new WebSocket('wss://livetiming.formula1.com/signalrcore');let buf='',done=false;
+  const fin=(e)=>{if(done)return;done=true;clearTimeout(to);e?rej(e):res()},to=setTimeout(()=>fin(new Error('F1 live timing reageert niet')),12000);
+  ws.onopen=()=>ws.send(JSON.stringify({protocol:'json',version:1})+RS);
+  ws.onmessage=e=>{buf+=e.data;const parts=buf.split(RS);buf=parts.pop();
+    for(const p of parts){if(!p)continue;if(p==='{}'){ws.send(JSON.stringify({type:1,invocationId:'s',target:'Subscribe',arguments:[F1D_TOPICS]})+RS);continue}
+      let m;try{m=JSON.parse(p)}catch(x){continue}
+      if(m.type===3&&m.invocationId==='s'){if(m.error){fin(new Error(m.error));continue}F1D.st=m.result||{};F1D.init=true;F1D.dirty=true;fin()}
+      else if(m.type===1&&m.target==='feed'&&m.arguments){const [topic,data]=m.arguments;if(topic==='TimingData')f1dDelta(data,Date.now());
+        if(!F1D.st[topic]||!data||typeof data!=='object')F1D.st[topic]=data;else f1dMerge(F1D.st[topic],data);F1D.dirty=true}
+      else if(m.type===7)ws.close()}};
+  ws.onerror=()=>fin(new Error('F1 live timing niet bereikbaar'));
+  ws.onclose=()=>{if(F1D.ws===ws){F1D.ws=null;clearInterval(F1D.ping)}fin(new Error('verbinding verbroken'))};
+  F1D.ws=ws;F1D.ping=setInterval(()=>{if(ws.readyState===1)ws.send(JSON.stringify({type:6})+RS)},10000);
+})}
+const hms=v=>String(v||'').split(':').reduce((a,b)=>a*60+(+b||0),0);
+// a car passed a mini-sector or a sector: remember where and when
+function f1dDelta(d,now){
+  const L=d&&d.Lines;if(!L||!F1D.off)return;
+  for(const k in L){const x=L[k];if(!x||typeof x!=='object')continue;const c=F1D.cars[k]||(F1D.cars[k]={b:null,tb:0,pit:false});let at=null;
+    const Sx=x.Sectors;if(Sx&&typeof Sx==='object')for(const si in Sx){const s=Sx[si];if(!s||typeof s!=='object')continue;
+      if(s.Value)at=Math.max(at??-1,F1D.off[+si+1]/F1D.N);
+      const sg=s.Segments;if(sg&&typeof sg==='object')for(const gi in sg){const v=sg[gi]&&+sg[gi].Status;if(v&&v!==2064)at=Math.max(at??-1,(F1D.off[+si]+ +gi+1)/F1D.N)}}
+    if(at!=null&&!c.pit){c.b=at>=.999?0:at;c.tb=now}
+    if(x.NumberOfLaps!=null&&!c.pit){c.b=0;c.tb=now}
+    if(x.InPit===true||x.Retired===true||x.Stopped===true){c.b=null;c.pit=true}
+    else if(x.InPit===false&&c.pit){c.pit=false;c.b=0;c.tb=now}}
+}
+function f1dInit(st,now){ // first look at every car: its mini-sector layout and roughly where it is now
+  const lines=(st.TimingData&&st.TimingData.Lines)||{};F1D.off=null;
+  for(const k in lines){const L=lines[k];const secs=vals(L&&L.Sectors);if(!secs.length)continue;
+    if(!F1D.off){const off=[0];for(const s of secs)off.push(off[off.length-1]+Math.max(1,vals(s&&s.Segments).length));F1D.off=off;F1D.N=off[off.length-1]}
+    const c=F1D.cars[k]={b:null,tb:0,pit:!!(L.InPit||L.Retired||L.Stopped)};if(c.pit)continue;
+    let z=-1,i=0;secs.forEach(s=>vals(s&&s.Segments).forEach(g=>{if(z<0&&g&&+g.Status===0)z=i;i++})); // first mini-sector not yet passed this lap
+    c.b=z<0?0:z/F1D.N;c.tb=now-f1dLap(L)*500/F1D.N}
+}
+function f1dLap(L){const b=lapSecs(L&&L.BestLapTime&&L.BestLapTime.Value),l=lapSecs(L&&L.LastLapTime&&L.LastLapTime.Value);return b||(l&&l<200?l:95)}
+function f1dPlace(){
+  if(S.src!=='f1d'||S.track.length<50||CUM.length<2||!F1D.off)return;const now=Date.now(),lines=(F1D.st.TimingData&&F1D.st.TimingData.Lines)||{},out=[];
+  for(const k in F1D.cars){const c=F1D.cars[k];if(c.b==null)continue;const lap=f1dLap(lines[k]);
+    // run on at lap speed, but not past the end of the sector the car is in (until the timing says it crossed)
+    let end=1;for(const o of F1D.off)if(o/F1D.N>c.b+1e-6){end=o/F1D.N;break}
+    const fr=Math.min(c.b+(now-c.tb)/1000/lap,end-.004),[x,y]=trackAt(fr);out.push({date:iso(now),driver_number:+k,x,y})}
+  if(out.length)addLoc(out);
+}
+function f1dSetup(si){
+  Object.assign(S,{drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),track:[],wx:[],radio:[],maxT:0});Object.assign(MVL,MVL_FRESH());MVL.fromCache=false;
+  S.sess=mvSessFromInfo(si);MVL.sessPath=si.Path;S.t0=T(S.sess.date_start)||Date.now()-36e5;S.t1=T(S.sess.date_end)||Date.now()+36e5;S.t=Date.now()-1500;F1D.cars={};
+  geoTrack();try{initRadarMap()}catch(e){}
+}
+function f1dTick(){
+  if(S.src!=='f1d')return;const now=Date.now();
+  if(!F1D.ws){if(now-F1D.retry>5000){F1D.retry=now;f1dConnect().catch(e=>status('Live timing van F1: '+e.message+' · opnieuw proberen…',true))}return}
+  const st=F1D.st,si=st.SessionInfo;if(!si)return;
+  if(!S.sess||String(S.sess.session_key)!==String(si.Key)){f1dSetup(si);F1D.init=true}
+  if(F1D.init){F1D.init=false;f1dInit(st,now)}
+  if(F1D.dirty){F1D.dirty=false;mvIngest(st,now)}
+  const ss=st.SessionStatus||{},ec=st.ExtrapolatedClock||{},run=/start|resume/i.test(ss.Status||'')||ec.Extrapolating;
+  let rem=hms(ec.Remaining);if(ec.Extrapolating&&ec.Utc)rem-=Math.max(0,(now-T(utc(ec.Utc)))/1000);
+  const label=`${S.sess.country_name||''} ${NL[S.sess.session_name]||S.sess.session_name||''}`.trim();
+  status(run?`LIVE rechtstreeks van F1 — ${label}${rem>0?' · nog '+fmtDur(rem*1000):''} · plek op de baan geschat uit mini-sectoren`
+    :`F1 — ${label} · ${/finish|final|end/i.test((ss.Status||'')+(ss.Started||''))?'afgelopen, dit is de uitslag':'nog niet begonnen of stilgelegd'}`);
+}
+async function startF1Direct(){
+  reset();S.mode='live';S.src='f1d';setLive(true);const g=S.gen;Object.assign(F1D,{st:{},cars:{},off:null,N:0,init:true,dirty:false,retry:0});
+  status('Verbinden met de live timing van F1…');
+  try{await f1dConnect();if(g!==S.gen)return;f1dTick()}
+  catch(e){if(g===S.gen){reset();S.mode='idle';setLive(false);status('Live timing van F1 lukt niet ('+e.message+'). Live via OpenF1 kan met een Sponsor-account.',true);$('liveErr').textContent='';$('modal').classList.add('on')}return}
+  S.polls.push(setInterval(f1dTick,1000),setInterval(f1dPlace,500));f1dPlace();renderAll(true);togglePlay(true);
 }
 function mvStart(){MV.on=true;mvSave();clearInterval(MV.timer);mvPoll();MV.timer=setInterval(mvPoll,2000)}
 function mvStop(){MV.on=false;mvSave();clearInterval(MV.timer);MV.ok=false}
@@ -1758,7 +1834,7 @@ function fillCmpSelects(){
   if(!CMP.picked&&best.length>1){$('cmpA').value=best[0].dn;$('cmpB').value=best[1].dn;CMP.picked=true}
 }
 async function cmpLoad(){
-  if(S.src==='f2'){$('cmpInfo').textContent='Vergelijken kan niet bij F2: de F2 live timing geeft geen telemetrie.';return}
+  if(S.src==='f2'||S.src==='f1d'){$('cmpInfo').textContent=S.src==='f2'?'Vergelijken kan niet bij F2: de F2 live timing geeft geen telemetrie.':'Vergelijken kan live alleen via MultiViewer: zonder F1 TV geeft de live timing geen telemetrie.';return}
   if(!S.sess||CMP.busy)return;fillCmpSelects();const A=$('cmpA').value,B=$('cmpB').value,key=S.sess.session_key+':'+A+':'+B+(S.src==='mv'?':'+(MVL.best[A]||{}).n+':'+(MVL.best[B]||{}).n:'');if(CMP.key===key)return drawCmp();
   CMP.busy=true;CMP.key=key;CMP.data=null;$('cmpInfo').textContent='Snelste ronden laden…';drawCmp();
   try{
@@ -2162,7 +2238,7 @@ function loop(ts){
   const dt=Math.min(250,ts-prev);prev=ts;frameDt=dt;
   if(S.sess&&S.playing){
     if(S.mode==='replay'){S.t+=dt*S.speed;if(S.t>=S.t1){S.t=S.t1;togglePlay(false)}}
-    else if(S.src==='f2'){const tgt=Date.now()-1500;S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}
+    else if(S.src==='f2'||S.src==='f1d'){const tgt=Date.now()-1500;S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}
     else if(S.src==='mv'){const t=mvTrackNow();if(t!=null){const tgt=t-1200;S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}else S.t+=dt}
     else{S.t+=dt;if(S.maxT){if(S.t>S.maxT-1500)S.t=S.maxT-1500;if(S.t<S.maxT-12000)S.t=S.maxT-4000}}
   }
@@ -2197,7 +2273,7 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{curView=b.dataset.v;
 $('year').onchange=()=>loadYear($('year').value);
 $('load').onclick=()=>{const s=S.sessions[$('sess').value];if(s){MV.userStop=MV.sess;loadSession(s)}}; // a race you pick yourself is not taken over by MultiViewer
 $('f2Btn').onclick=()=>{if(S.src==='f2'){reset();S.mode='idle';status('F2 gestopt')}else startF2()};
-$('liveBtn').onclick=()=>{if(S.mode==='live'&&S.src!=='f2'){if(S.src==='mv')MV.userStop=MV.sess;reset();S.mode='idle';setLive(false);status('Live gestopt');return}if(MV.on&&MV.ok&&MV.clock){MV.userStop=null;startMvLive();return}$('liveErr').textContent='';$('modal').classList.add('on')};
+$('liveBtn').onclick=()=>{if(S.mode==='live'&&S.src!=='f2'){if(S.src==='mv')MV.userStop=MV.sess;reset();S.mode='idle';setLive(false);status('Live gestopt');return}if(MV.on&&MV.ok&&MV.clock){MV.userStop=null;startMvLive();return}startF1Direct()}; // without MultiViewer: straight from F1's live timing
 $('cancel').onclick=()=>$('modal').classList.remove('on');
 $('liveForm').onsubmit=async e=>{
   e.preventDefault();const u=$('user').value.trim(),p=$('pass').value,t=$('tok').value.trim();
