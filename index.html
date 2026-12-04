@@ -418,10 +418,10 @@ async function buildTrack(){
   if(S.src==='mv')return mvTrackFromLaps();
   let best=null;
   for(const dn in S.laps)for(const l of S.laps[dn])if(l.d&&!l.pit&&l.n>1&&(!best||l.d<best.d))best={...l,dn};
-  if(!best)return;
+  if(!best)return;const g=S.gen;
   const pts=await api('location',`session_key=${S.sess.session_key}&driver_number=${best.dn}&date>=${iso(best.s)}&date<${iso(best.s+best.d*1000+400)}`);
   const tr=pts.filter(p=>p.x||p.y).map(p=>[p.x,p.y]);
-  if(tr.length>50){S.track=tr;trackCum();geoAlign();fit();maybeAlign();saveTrack()}
+  if(tr.length>50&&g===S.gen){S.track=tr;trackCum();geoAlign();fit();maybeAlign();saveTrack()}
 }
 // remember each circuit's outline, so live via MultiViewer can draw the track at once instead of after the first lap
 const trackKey=s=>s&&(s.circuit_short_name||s.location)?'trk:'+(s.circuit_short_name||s.location):null;
@@ -446,13 +446,13 @@ async function loadSession(s){
   renderAll(true);togglePlay(true);
   status('Rest laden…');
   const jobs=[
-    ['posities',async()=>addSeries(S.pos,await api('position','session_key='+sk),(r,t)=>({t,p:r.position}))],
-    ['weer',async()=>{S.wx=(await api('weather','session_key='+sk)).map(r=>({...r,t:T(r.date)})).sort((a,b)=>a.t-b.t);try{renderBanner()}catch(e){}}],
-    ['banden',async()=>setStints(await api('stints','session_key='+sk))],
-    ['race control',async()=>{S.rc=(await api('race_control','session_key='+sk)).map(r=>({...r,t:T(r.date)})).sort((a,b)=>a.t-b.t)}],
-    ['boardradio',async()=>{S.radio=(await api('team_radio','session_key='+sk)).map(r=>({...r,t:T(r.date)})).filter(r=>r.recording_url).map(r=>{try{r.recording_url=new URL(r.recording_url).href}catch(e){}return r}).sort((a,b)=>a.t-b.t)}],
+    ['posities',async()=>{const a=await api('position','session_key='+sk);if(g===S.gen)addSeries(S.pos,a,(r,t)=>({t,p:r.position}))}],
+    ['weer',async()=>{const a=await api('weather','session_key='+sk);if(g!==S.gen)return;S.wx=a.map(r=>({...r,t:T(r.date)})).sort((a,b)=>a.t-b.t);try{renderBanner()}catch(e){}}],
+    ['banden',async()=>{const a=await api('stints','session_key='+sk);if(g===S.gen)setStints(a)}],
+    ['race control',async()=>{const a=await api('race_control','session_key='+sk);if(g!==S.gen)return;S.rc=a.map(r=>({...r,t:T(r.date)})).sort((a,b)=>a.t-b.t)}],
+    ['boardradio',async()=>{const a=await api('team_radio','session_key='+sk);if(g!==S.gen)return;S.radio=a.map(r=>({...r,t:T(r.date)})).filter(r=>r.recording_url).map(r=>{try{r.recording_url=new URL(r.recording_url).href}catch(e){}return r}).sort((a,b)=>a.t-b.t)}],
   ];
-  if(isRace())jobs.push(['gaten',async()=>addSeries(S.iv,await api('intervals','session_key='+sk),(r,t)=>({t,gap:r.gap_to_leader,int:r.interval}))]);
+  if(isRace())jobs.push(['gaten',async()=>{const a=await api('intervals','session_key='+sk);if(g===S.gen)addSeries(S.iv,a,(r,t)=>({t,gap:r.gap_to_leader,int:r.interval}))}]);
   // OpenF1's own list of overtakes; when it is missing the dashboard keeps deriving them from the positions
   if(isRace())jobs.push(['inhaalacties',async()=>{let o=[];try{o=await api('overtakes','session_key='+sk)}catch(e){}if(g===S.gen)S.ot=o.map(r=>({t:T(r.date),a:r.overtaking_driver_number,b:r.overtaken_driver_number})).filter(r=>r.t&&r.a&&r.b).sort((x,y)=>x.t-y.t)}]);
   await Promise.all(jobs.map(([n,f])=>f().then(()=>{if(g===S.gen)renderAll(true)}).catch(e=>problems.push(n+' ('+e.message+')'))));
