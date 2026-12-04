@@ -411,7 +411,7 @@ async function loadYear(y){
 /* ---------- loading a session ---------- */
 function reset(){
   stopPolls();f2Close();f1dClose();S.src=null;S.gen++;try{f2UI()}catch(e){}S.playing=false;$('play').textContent='▶';
-  Object.assign(S,{ot:[],passes:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
+  Object.assign(S,{ot:[],passes:[],pits:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
 }
 function setDrivers(arr){for(const d of arr)S.drivers[d.driver_number]=d}
 function setLaps(arr){
@@ -424,6 +424,9 @@ function setLaps(arr){
     S.laps[dn]=ls;
   }
 }
+function setPits(arr){S.pits=arr.map(p=>({dn:p.driver_number,lap:p.lap_number,lane:+(p.lane_duration??p.pit_duration)||0,stop:+(p.stop_duration)||null,t:T(p.date)||0})).filter(p=>p.lane>0)}
+function pitIngest(pc){const pl=pc&&pc.PitTimes;if(!pl)return; // live timing keeps only each car's latest stop: collect them
+  for(const k in pl){const x=pl[k];if(!x)continue;const dn=+(x.RacingNumber||k),lap=+x.Lap,lane=parseFloat(x.Duration);if(dn&&lane>0&&!S.pits.some(p=>p.dn===dn&&p.lap===lap))S.pits.push({dn,lap,lane,stop:null,t:Date.now()})}}
 function setStints(arr){S.stints={};for(const s of arr)(S.stints[s.driver_number]=S.stints[s.driver_number]||[]).push(s)}
 function addSeries(store,arr,map){
   for(const r of arr){const dn=r.driver_number,t=T(r.date);if(t==null)continue;(store[dn]=store[dn]||[]).push(map(r,t))}
@@ -479,6 +482,7 @@ async function loadSession(s){
   ];
   if(isRace())jobs.push(['gaten',async()=>{const a=await api('intervals','session_key='+sk);if(g===S.gen)addSeries(S.iv,a,(r,t)=>({t,gap:r.gap_to_leader,int:r.interval}))}]);
   // OpenF1's own list of overtakes; when it is missing the dashboard keeps deriving them from the positions
+  if(isRace())jobs.push(['pitstops',async()=>{let a=[];try{a=await api('pit','session_key='+sk)}catch(e){}if(g===S.gen)setPits(a)}]);
   if(isRace())jobs.push(['inhaalacties',async()=>{let o=[];try{o=await api('overtakes','session_key='+sk)}catch(e){}if(g===S.gen)S.ot=o.map(r=>({t:T(r.date),a:r.overtaking_driver_number,b:r.overtaken_driver_number})).filter(r=>r.t&&r.a&&r.b).sort((x,y)=>x.t-y.t)}]);
   await Promise.all(jobs.map(([n,f])=>f().then(()=>{if(g===S.gen)renderAll(true)}).catch(e=>problems.push(n+' ('+e.message+')'))));
   if(isRace()&&g===S.gen)loadChamp(sk);
@@ -557,6 +561,7 @@ async function slowPoll(first){
   try{
     setLaps(await api('laps','session_key='+sk));
     setStints(await api('stints','session_key='+sk));
+    if(isRace())try{setPits(await api('pit','session_key='+sk))}catch(e){}
     S.rc=(await api('race_control','session_key='+sk)).map(r=>({...r,t:T(r.date)})).sort((a,b)=>a.t-b.t);
     const np=await api('position',`session_key=${sk}&date>${iso(S.lastPosT||Date.now()-60000)}`);
     if(np.length){addSeries(S.pos,np,(r,t)=>({t,p:r.position}));S.lastPosT=Math.max(...np.map(r=>T(r.date)))}
@@ -1521,6 +1526,7 @@ const utc=x=>x?(/Z$|[+-]\d\d:?\d\d$/.test(x)?x:x+'Z'):null;
 const lapSecs=v=>{if(!v)return null;const m=String(v).match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);return m?(+(m[1]||0))*60+ +m[2]:null};
 const gapVal=v=>{if(v==null||v==='')return null;const x=String(v).trim();if(/LAP/i.test(x))return x.startsWith('+')?x:'+'+x;const lp=x.match(/^\+?(\d+)\s*L$/i);if(lp)return '+'+lp[1]+' LAP';const n=parseFloat(x.replace('+',''));return isNaN(n)?null:n};
 const vals=o=>Array.isArray(o)?o:o&&typeof o==='object'?Object.keys(o).filter(k=>!k.startsWith('_')).sort((a,b)=>a-b).map(k=>o[k]):[];
+async function mvPits(){if(MVL.noPit)return null;try{const d=await mvq('{ f1LiveTimingState { PitLaneTimeCollection } }');return d&&d.f1LiveTimingState&&d.f1LiveTimingState.PitLaneTimeCollection}catch(e){if(/PitLane|field|Cannot query/i.test(e.message))MVL.noPit=true;return null}}
 async function mvState(){return (await mvq('{ f1LiveTimingState { SessionInfo DriverList TimingData TimingAppData RaceControlMessages TrackStatus WeatherData LapCount Position TeamRadio } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }'))}
 function mvSessFromInfo(si){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
   return {session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:si.StartDate?+String(si.StartDate).slice(0,4):new Date().getFullYear()}}
@@ -1547,7 +1553,7 @@ async function mvLivePoll(){if(S.mode!=='live'||S.src!=='mv')return;try{const d=
     // another session opened in MultiViewer, or spooled back: start again from MultiViewer's state of that moment
     if(si&&S.sess&&String(si.Key)!==String(S.sess.session_key)||now&&MVL.lastNow&&now<MVL.lastNow-10000){startMvLive();return}
     if(now)MVL.lastNow=Math.max(MVL.lastNow,now);
-    if(d.f1LiveTimingState)mvIngest(d.f1LiveTimingState);const c=await mvCar();if(c)mvIngestCar(c);mvKeepBest()}
+    if(d.f1LiveTimingState)mvIngest(d.f1LiveTimingState);const c=await mvCar();if(c)mvIngestCar(c);if(isRace())pitIngest(await mvPits());mvKeepBest()}
   catch(e){status('F1 TV (MultiViewer): '+e.message,true)}}
 function mvIngest(st,now0){
   const now=now0||mvTrackNow()||Date.now(),nowIso=new Date(now).toISOString();
@@ -1705,7 +1711,7 @@ async function startF2(){
 /* ---------- F1 live straight from F1's own live timing (works without MultiViewer, also on a phone). Without an F1 TV account it gives timing,
    tyres, race control, weather and team radio, but no car positions: those are estimated from the mini-sectors each car passes ---------- */
 const F1D={ws:null,st:{},cars:{},off:null,N:0,ping:null,dirty:false,init:true,retry:0};
-const F1D_TOPICS=['SessionInfo','SessionStatus','DriverList','TimingData','TimingAppData','TimingStats','RaceControlMessages','TrackStatus','WeatherData','LapCount','ExtrapolatedClock','TeamRadio','Heartbeat'];
+const F1D_TOPICS=['SessionInfo','SessionStatus','DriverList','TimingData','TimingAppData','TimingStats','RaceControlMessages','TrackStatus','WeatherData','LapCount','ExtrapolatedClock','TeamRadio','PitLaneTimeCollection','Heartbeat'];
 function f1dMerge(t,d){for(const k in d){if(k==='_kf'||k==='_deleted')continue;const v=d[k];if(v&&typeof v==='object'&&!Array.isArray(v)&&t[k]&&typeof t[k]==='object')f1dMerge(t[k],v);else t[k]=v}}
 function f1dClose(){const ws=F1D.ws;F1D.ws=null;clearInterval(F1D.ping);if(ws)try{ws.onclose=null;ws.close()}catch(e){}}
 function f1dConnect(){return new Promise((res,rej)=>{
@@ -1758,13 +1764,14 @@ function f1dSetup(si){
   S.sess=mvSessFromInfo(si);MVL.sessPath=si.Path;S.t0=T(S.sess.date_start)||Date.now()-36e5;S.t1=T(S.sess.date_end)||Date.now()+36e5;S.t=Date.now()-1500;F1D.cars={};
   geoTrack();try{initRadarMap()}catch(e){}
 }
+function f1dPits(){try{pitIngest(F1D.st.PitLaneTimeCollection)}catch(e){}}
 function f1dTick(){
   if(S.src!=='f1d')return;const now=Date.now();
   if(!F1D.ws){if(now-F1D.retry>5000){F1D.retry=now;f1dConnect().catch(e=>status('Live timing van F1: '+e.message+' · opnieuw proberen…',true))}return}
   const st=F1D.st,si=st.SessionInfo;if(!si)return;
   if(!S.sess||String(S.sess.session_key)!==String(si.Key)){f1dSetup(si);F1D.init=true}
   if(F1D.init){F1D.init=false;f1dInit(st,now)}
-  if(F1D.dirty){F1D.dirty=false;mvIngest(st,now)}
+  if(F1D.dirty){F1D.dirty=false;mvIngest(st,now);if(isRace())f1dPits()}
   const ss=st.SessionStatus||{},ec=st.ExtrapolatedClock||{},run=/start|resume/i.test(ss.Status||'')||ec.Extrapolating;
   let rem=hms(ec.Remaining);if(ec.Extrapolating&&ec.Utc)rem-=Math.max(0,(now-T(utc(ec.Utc)))/1000);
   const label=`${S.sess.country_name||''} ${NL[S.sess.session_name]||S.sess.session_name||''}`.trim();
@@ -2015,6 +2022,16 @@ $('cmpA').onchange=$('cmpB').onchange=()=>cmpLoad();
 
 /* ---------- tyres: lap times per stint and degradation ---------- */
 const TY_SEL=new Set();
+const FUEL=.055; // seconds per lap a car gets faster as fuel burns off (a common estimate, not an official figure)
+const medOf=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function cleanLap(l){for(const t of [l.s,l.e]){const f=flagState(t);if(f.sc||f.red)return false}return true}
+function pitTable(){ // every stop so far, against the average stop of this race
+  if(!isRace())return '';const P=(S.pits||[]).filter(p=>!p.t||p.t<=S.t+1000);
+  if(!P.length)return `<h3 style="margin:14px 0 4px">Pitstops</h3><p class="dim" style="font-size:12px">Nog geen pitstops${S.src==='f2'?' (F2 geeft geen pitstoptijden)':''}.</p>`;
+  const lanes=P.map(p=>p.lane),m0=medOf(lanes),avg=medOf(lanes.filter(v=>v<=m0*1.5)),best=Math.min(...lanes),stops=P.some(p=>p.stop);
+  const rows=[...P].sort((a,b)=>a.lane-b.lane).slice(0,30).map((p,i)=>{const d=S.drivers[p.dn]||{},df=p.lane-avg,long=p.lane>m0*1.5;
+    return `<tr><td class="dim">${i+1}</td><td><span class="drv"><i style="background:${col(d)}"></i>${d.name_acronym||p.dn}</span></td><td>R${p.lap||'?'}</td><td style="${p.lane===best?'color:var(--purple);font-weight:700':''}">${p.lane.toFixed(1)} s</td>${stops?`<td>${p.stop?p.stop.toFixed(1)+' s':''}</td>`:''}<td style="color:${long?'var(--mute)':df<=-.3?'#2fd16b':df>=1?'#ff6b6b':'var(--ink)'}">${long?'lang (straf of probleem?)':(df>0?'+':'')+df.toFixed(1)+' s'}</td></tr>`}).join('');
+  return `<h3 style="margin:14px 0 4px">Pitstops</h3><table><tr><th></th><th>Coureur</th><th>Ronde</th><th>Pitstraat</th>${stops?'<th>Stilstand</th>':''}<th>t.o.v. gemiddeld</th></tr>${rows}</table><p class="dim" style="font-size:12px">Pitstraat = tijd van ingang tot uitgang van de pitstraat. Gemiddeld deze race: ${avg.toFixed(1)} s (zonder uitschieters). Paars = snelste.</p>`}
 function drawTyres(){
   if(!S.sess)return;const rows=lastRows||[];
   if(!TY_SEL.size)rows.slice(0,5).forEach(r=>TY_SEL.add(String(r.dn)));
@@ -2033,11 +2050,17 @@ function drawTyres(){
     g.strokeStyle=col(d);g.lineWidth=1.6;g.beginPath();let prevSt=null;
     ls.forEach(l=>{const st=stints.find(s=>s.lap_start<=l.n&&(s.lap_end==null||s.lap_end>=l.n));if(st!==prevSt){g.stroke();g.beginPath();g.moveTo(X(l.n),Y(l.d));prevSt=st}else g.lineTo(X(l.n),Y(l.d))});g.stroke();
     ls.forEach(l=>{const st=stints.find(s=>s.lap_start<=l.n&&(s.lap_end==null||s.lap_end>=l.n)),ty=st&&TY[st.compound];g.beginPath();g.arc(X(l.n),Y(l.d),3,0,7);g.fillStyle=ty?ty[1]:'#888';g.fill()});
-    for(const st of stints){const sl=ls.filter(l=>l.n>=st.lap_start&&(st.lap_end==null||l.n<=st.lap_end));if(sl.length<2)continue;
+    const all2=(S.laps[dn]||[]).filter(l=>l.d&&l.e<=S.t&&!l.pit&&l.n>1&&l.s&&cleanLap(l));
+    stints.forEach((st,si)=>{const last=st.lap_end!=null&&stints[si+1]; // the in-lap is no racing lap
+      let sl=all2.filter(l=>l.n>=st.lap_start&&(st.lap_end==null||l.n<=st.lap_end)&&!(last&&l.n===st.lap_end));if(sl.length<3)return;
+      const md=medOf(sl.map(l=>l.d));sl=sl.filter(l=>l.d<=md*1.04);if(sl.length<3)return; // traffic and mistakes out
       const n=sl.length,mxn=sl.reduce((a,l)=>a+l.n,0)/n,my=sl.reduce((a,l)=>a+l.d,0)/n,slope=sl.reduce((a,l)=>a+(l.n-mxn)*(l.d-my),0)/(sl.reduce((a,l)=>a+(l.n-mxn)**2,0)||1);
-      rowsT.push(`<tr><td><span class="drv"><i style="background:${col(d)}"></i>${d.name_acronym}</span></td><td>${st.compound?`<span class="tyre" style="border-color:${(TY[st.compound]||[])[1]};color:${(TY[st.compound]||[])[1]}">${(TY[st.compound]||['?'])[0]}</span>`:'?'}</td><td>${st.lap_start}–${st.lap_end??'…'}</td><td>${fmtLap(my)}</td><td style="color:${slope>.08?'#ff6b6b':slope>.03?'#ffd400':'#2fd16b'}">${slope>=0?'+':''}${slope.toFixed(3)} s/ronde</td></tr>`)}}
+      const pace=medOf(sl.map(l=>l.d-FUEL*(maxLap-l.n))),wear=slope+FUEL;
+      rowsT.push({d,st,pace,wear,n})})}
+  const bestP=Math.min(...rowsT.map(r=>r.pace));
+  const tHtml=rowsT.map(({d,st,pace,wear,n})=>`<tr><td><span class="drv"><i style="background:${col(d)}"></i>${d.name_acronym}</span></td><td>${st.compound?`<span class="tyre" style="border-color:${(TY[st.compound]||[])[1]};color:${(TY[st.compound]||[])[1]}">${(TY[st.compound]||['?'])[0]}</span>`:'?'}</td><td>${st.lap_start}–${st.lap_end??'…'} <span class="dim">(${n})</span></td><td>${fmtLap(pace)} <span class="dim">${pace-bestP>.0005?'+'+(pace-bestP).toFixed(2):''}</span></td><td style="color:${wear>.1?'#ff6b6b':wear>.05?'#ffd400':'#2fd16b'}">${wear>=0?'+':''}${wear.toFixed(2)} s/ronde</td></tr>`).join('');
   g.fillStyle='#fff';g.font='700 13px "Titillium Web",sans-serif';g.fillText('Rondetijden per stint (puntkleur = band)',52,12);
-  $('tyreTab').innerHTML=`<table><tr><th>Coureur</th><th>Band</th><th>Ronden</th><th>Gem. tijd</th><th>Slijtage</th></tr>${rowsT.join('')}</table><p class="dim" style="font-size:12px">Slijtage = hoeveel trager elke ronde gemiddeld wordt binnen een stint (zonder in/uit-ronden). Ook brandstof en verkeer tellen mee.</p>`;
+  $('tyreTab').innerHTML=`<table><tr><th>Coureur</th><th>Band</th><th>Ronden</th><th>Racetempo</th><th>Slijtage</th></tr>${tHtml}</table><p class="dim" style="font-size:12px">Alleen schone ronden: geen in- en uitronden, geen ronden achter de safety car, VSC of rode vlag, en geen ronden die meer dan 4% trager zijn (verkeer, fouten). <b>Racetempo</b> = middelste rondetijd, omgerekend alsof iedereen even weinig brandstof had. <b>Slijtage</b> = hoeveel trager de band elke ronde wordt; de auto wordt intussen ${FUEL} s per ronde lichter, dat is eruit gehaald (schatting).</p>`+pitTable();
 }
 $('tyreSel').onclick=e=>{const b=e.target.closest('[data-dn]');if(!b)return;const dn=b.dataset.dn;TY_SEL.has(dn)?TY_SEL.delete(dn):TY_SEL.add(dn);drawTyres()};
 
