@@ -286,7 +286,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
      <div id="side">
 
       <div id="minicirc"><div class="mch"><b>Cirkel · pitvenster</b><span>klik een coureur</span></div><canvas id="circ2"></canvas></div>
-      <div id="radio"><div class="rh"><b>Boardradio</b><span class="rhb"><button class="btn" id="rtx" title="Uitgeschreven tekst bij elk bericht dat je afspeelt">Tekst</button><label title="Berichten stil uitschrijven, zonder geluid"><input type="checkbox" id="ronly"> alleen tekst</label><label><input type="checkbox" id="rauto"> automatisch afspelen</label></span></div><div id="rtxs">Tekst staat uit. Klik op <b>Tekst</b>, kies <b>dit tabblad</b> en zet <b>tabbladaudio delen</b> aan. Speel daarna een bericht af. Draait F1 Koppeling op deze computer, dan gaat het vanzelf en veel sneller, zonder delen.</div><div id="rlist"><div class="dim">Nog geen boardradio</div></div></div>
+      <div id="radio"><div class="rh"><b>Boardradio</b><span class="rhb"><button class="btn" id="rtx" title="Schrijf de boardradio uit">Tekst</button><label title="Berichten stil uitschrijven, zonder geluid"><input type="checkbox" id="ronly"> alleen tekst</label><label><input type="checkbox" id="rauto"> automatisch afspelen</label></span></div><div id="rtxs">Klik op <b>Tekst</b> om de berichten uit te schrijven (Engels). De eerste keer laadt een spraakmodel, daarna gaat het vanzelf.</div><div id="rlist"><div class="dim">Nog geen boardradio</div></div></div>
 
      </div>
     </div>
@@ -1287,31 +1287,38 @@ const txMsg=m=>{$('rtxs').textContent=m};
 let txQ=Promise.resolve();
 function txRun(pcm){const p=txQ.then(()=>TX.pipe(pcm,{chunk_length_s:30})).then(o=>((o&&o.text)||'').trim());txQ=p.catch(()=>{});return p}
 /* with F1 Koppeling (1.3+) the radio files are fetched directly: no playing along, no tab sharing, every message written out right away */
-const TXD={on:false,busy:false,ok:null,ver:null,fail:{},hint:''};
-async function txdCheck(){try{const c=new AbortController();setTimeout(()=>c.abort(),1500);const r=await fetch(F1K+'/status',{signal:c.signal});const j=await r.json();TXD.ver=j.version||'?';TXD.ok=!!j.radio}catch(e){TXD.ok=false;TXD.ver=null}return TXD.ok}
+const TXD={on:false,busy:false,ok:null,ver:null,src:null,fail:{},hint:''};
+const RELAY='https://f1-radio-w1s9.netlify.app/radio'; // netlify-radio/ in this repo: passes F1's radio files on, F1 itself blocks web pages
+const txdName=()=>TXD.src==='kop'?' via F1 Koppeling':'';
+async function txdCheck(){
+  const get=async(u,ms)=>{const c=new AbortController();setTimeout(()=>c.abort(),ms);return fetch(u,{signal:c.signal})};
+  TXD.src=null;try{const j=await (await get(F1K+'/status',1500)).json();TXD.ver=j.version||'?';if(j.radio)TXD.src='kop'}catch(e){TXD.ver=null}
+  if(!TXD.src)try{if((await get(RELAY,5000)).status===400)TXD.src='net'}catch(e){} // the relay answers 400 to an empty request
+  return TXD.ok=!!TXD.src}
 const TXDL='<a href="helper/F1-Koppeling-Windows.zip" download>Windows</a> · <a href="helper/F1-Koppeling-Mac.zip" download>Mac</a>';
 function txHint(){ // what to do while text is off; leaves other messages alone
   if(TXD.on||TX.stream)return;const el=$('rtxs');if(TXD.hint&&el.innerHTML!==TXD.hint&&!/^Tekst staat uit|^Tekst start|^Spraakmodel staat klaar/.test(el.textContent))return;
-  const m=!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia?'Boardradio als tekst werkt alleen op een computer, in Chrome of Edge.'
+  const m=!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia?'Tekst lukt nu niet: de boardradio is even niet op te halen. Probeer het later opnieuw met de knop <b>Tekst</b>.'
     :TXD.ver?`Je F1 Koppeling is versie ${esc(TXD.ver)}. Voor snelle tekst heb je versie 1.3 nodig: sluit de oude en download ${TXDL}. Of klik op <b>Tekst</b> en deel dit tabblad met geluid.`
-    :`Tekst staat uit. <b>Snel en vanzelf:</b> start F1 Koppeling 1.3 op deze computer (${TXDL}, uitpakken en starten); de tekst begint dan binnen 10 seconden. <b>Zonder F1 Koppeling:</b> klik op <b>Tekst</b>, kies <b>dit tabblad</b> en zet <b>tabbladaudio delen</b> aan.`;
+    :`De boardradio is even niet op te halen. Klik op <b>Tekst</b> en deel dit tabblad met geluid, of start F1 Koppeling 1.3 (${TXDL}).`;
   el.innerHTML=m;TXD.hint=el.innerHTML}
 async function txAuto(){if(TXD.on||TX.stream||TXD.off||!(ONLY||localStorage.getItem('f1rtx')==='1'))return;if(await txdCheck()){if(!TXD.on&&!TX.stream)txToggle()}else txHint()}
 setInterval(txAuto,10000); // only polls F1 Koppeling when you asked for text
 async function txLoadModel(){
   if(TX.pipe||TX.loading)return;TX.loading=true;txMsg('Spraakmodel laden…');
   try{const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1');
-    const gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter().catch(()=>null));
-    txMsg(`Spraakmodel laden: eenmalig ca. ${gpu?290:80} MB, daarna staat het op deze computer${gpu?' (groter, maar sneller via je videokaart)':''}…`);
+    const mobile=!!(navigator.userAgentData&&navigator.userAgentData.mobile)||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    const gpu=!mobile&&!!(navigator.gpu&&await navigator.gpu.requestAdapter().catch(()=>null));
+    txMsg(`Spraakmodel laden: eenmalig ca. ${gpu?290:80} MB, daarna staat het op dit apparaat${gpu?' (groter, maar sneller via je videokaart)':''}…`);
     try{TX.pipe=await pipeline('automatic-speech-recognition','onnx-community/whisper-base.en',gpu?{device:'webgpu',dtype:'fp32'}:{dtype:'q8'});TX.dev=gpu?'webgpu':'wasm'}
     catch(e){TX.pipe=await pipeline('automatic-speech-recognition','Xenova/whisper-base.en');TX.dev='wasm'}
-    if(!TXD.on&&!TX.stream)$('rtxs').innerHTML='Spraakmodel staat klaar. Klik op <b>Tekst</b> en kies <b>dit tabblad</b> met <b>tabbladaudio</b>.';else txMsg(TXD.on?'Tekst via F1 Koppeling'+(TX.dev==='webgpu'?' · snel (videokaart)':''):'Tekst staat aan'+(TX.dev==='webgpu'?' · snel (videokaart)':'')+(ONLY?' · berichten worden stil uitgeschreven':' · speel een bericht af'));}
+    if(!TXD.on&&!TX.stream)$('rtxs').innerHTML='Spraakmodel staat klaar. Klik op <b>Tekst</b>.';else txMsg(TXD.on?'Tekst'+txdName()+(TX.dev==='webgpu'?' · snel (videokaart)':''):'Tekst staat aan'+(TX.dev==='webgpu'?' · snel (videokaart)':'')+(ONLY?' · berichten worden stil uitgeschreven':' · speel een bericht af'));}
   catch(e){txMsg('Spraakmodel laden mislukt: '+e.message)}
   TX.loading=false;
 }
 async function txToggle(){
   if(TXD.on){TXD.on=false;if(!txAutoStop)TXD.off=true;$('rtx').classList.remove('on');if(!txAutoStop)try{localStorage.setItem('f1rtx','0')}catch(e){}$('rtxs').innerHTML='Tekst staat uit. Klik op <b>Tekst</b> om weer aan te zetten.';raSig='';renderRadio();return}
-  if(!TX.stream&&(TXD.ok||await txdCheck())){TXD.on=true;TXD.off=false;$('rtx').classList.add('on');txMsg('Tekst via F1 Koppeling · berichten worden meteen uitgeschreven');txLoadModel();try{localStorage.setItem('f1rtx','1')}catch(e){}raSig='';renderRadio();return}
+  if(!TX.stream&&(TXD.ok||await txdCheck())){TXD.on=true;TXD.off=false;$('rtx').classList.add('on');txMsg('Tekst'+txdName()+' · berichten worden meteen uitgeschreven');txLoadModel();try{localStorage.setItem('f1rtx','1')}catch(e){}raSig='';renderRadio();return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia){txMsg('Deze browser kan geen tabbladgeluid delen. Gebruik Chrome of Edge.');return}
   if(TX.stream){if(!txAutoStop)TXD.off=true;TX.stream.getTracks().forEach(t=>t.stop());TX.stream=null;try{TX.ctx.close()}catch(e){}$('rtx').classList.remove('on');if(!txAutoStop)try{localStorage.setItem('f1rtx','0')}catch(e){}$('rtxs').innerHTML='Tekst staat uit. Klik op <b>Tekst</b> om weer aan te zetten.';return}
   try{
@@ -1352,12 +1359,12 @@ setInterval(()=>{
 setInterval(async()=>{
   if(!TXD.on||!TX.pipe||TXD.busy)return;
   const todo=S.radio.filter(r=>r.t<=S.t&&!TXT[r.recording_url]&&!TXD.fail[r.recording_url]),next=todo[todo.length-1]; // newest first
-  if(!next){txMsg('Tekst via F1 Koppeling · alles uitgeschreven'+(Object.keys(TXD.fail).length?' · '+Object.keys(TXD.fail).length+' bericht(en) lukten niet':''));return}
-  const url=next.recording_url;TXD.busy=true;TXW[url]=1;txVer++;raSig='';renderRadio();txMsg(`Tekst via F1 Koppeling · nog ${todo.length} te gaan`);
-  try{const c=new AbortController();setTimeout(()=>c.abort(),20000);const r=await fetch(F1K+'/f1/radio?u='+encodeURIComponent(url),{signal:c.signal});if(!r.ok)throw new Error((await r.text()).trim()||r.status);
+  if(!next){txMsg('Tekst'+txdName()+' · alles uitgeschreven'+(Object.keys(TXD.fail).length?' · '+Object.keys(TXD.fail).length+' bericht(en) lukten niet':''));return}
+  const url=next.recording_url;TXD.busy=true;TXW[url]=1;txVer++;raSig='';renderRadio();txMsg(`Tekst${txdName()} · nog ${todo.length} te gaan`);
+  try{const c=new AbortController();setTimeout(()=>c.abort(),20000);const r=await fetch((TXD.src==='kop'?F1K+'/f1/radio':RELAY)+'?u='+encodeURIComponent(url),{signal:c.signal});if(!r.ok)throw new Error((await r.text()).trim()||r.status);
     const pcm=(await new OfflineAudioContext(1,16000,16000).decodeAudioData(await r.arrayBuffer())).getChannelData(0);
     TXT[url]=(await txRun(pcm))||'(niet verstaanbaar)';try{localStorage.setItem('f1radiotxt',JSON.stringify(TXT))}catch(e){}}
-  catch(e){TXD.fail[url]=1;if(e.name!=='AbortError'&&/fetch/i.test(e.message)){TXD.ok=null;TXD.on=false;$('rtx').classList.remove('on');txMsg('F1 Koppeling reageert niet meer. Klik op Tekst om het opnieuw te proberen.')}}
+  catch(e){TXD.fail[url]=1;if(e.name!=='AbortError'&&/fetch/i.test(e.message)){TXD.ok=null;TXD.on=false;$('rtx').classList.remove('on');txMsg((TXD.src==='kop'?'F1 Koppeling reageert niet meer.':'De boardradio is even niet op te halen.')+' Klik op Tekst om het opnieuw te proberen.')}}
   delete TXW[url];txVer++;raSig='';renderRadio();TXD.busy=false;
 },300);
 document.addEventListener('pointerdown',()=>{if(TX.ctx&&TX.ctx.state!=='running')TX.ctx.resume().catch(()=>{})});

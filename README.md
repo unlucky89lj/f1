@@ -29,7 +29,7 @@ Dit is geen officiële koppeling van F1. Zonder token werkt alles zoals eerst.
 
 ## Boardradio als tekst
 
-Klik bij Boardradio op **Tekst**. Een spraakmodel in je browser schrijft de berichten uit (Engels); de tekst blijft op je apparaat. Draait F1 Koppeling (versie 1.3 of nieuwer), dan haalt die de geluidsbestanden op en wordt elk bericht meteen uitgeschreven, in 1 à 2 seconden. Zonder F1 Koppeling deel je dit tabblad met geluid en wordt elk bericht uitgeschreven terwijl het afspeelt.
+Klik bij Boardradio op **Tekst**. Een spraakmodel in je browser schrijft de berichten uit (Engels); de tekst blijft op je apparaat. Werkt ook op de telefoon. F1 laat een website de geluidsbestanden niet zelf lezen, dus een klein doorgeefluik op Netlify (map `netlify-radio`, https://f1-radio-w1s9.netlify.app) haalt alleen de boardradiobestanden van F1 op en geeft ze door. Draait F1 Koppeling 1.3 op je computer, dan gaat het via die. Het spraakmodel laadt eenmalig: ca. 80 MB, of ca. 290 MB op een computer met videokaart (dan sneller).
 
 Data: OpenF1, Jolpica, FIA Formula 2 live timing, RainViewer, Esri, Open-Meteo. Circuitlijnen: bacinger/f1-circuits (MIT).
 

@@ -1,0 +1,5 @@
+# Doorgeefluik voor boardradio van de F1 Live Tracker: haalt alleen F1's eigen boardradiobestanden op
+# en geeft ze door aan het dashboard (F1 laat een website die bestanden niet zelf lezen).
+[build]
+  publish = "public"
+  functions = "netlify/functions"
