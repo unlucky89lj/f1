@@ -319,15 +319,25 @@ async function takeSlot(){
     const t=Math.max(now,slot);if(stamps.length<lim){slot=t+gap;stamps.push(t);if(t>now)await sleep(t-now);return}
     await sleep(60000-(now-stamps[0])+50)}
 }
+const LOCKMSG='er rijdt nu een live sessie. OpenF1 laat dan alleen betalende accounts toe, ook voor oude races. Kijk live via MultiViewer (Echte beelden, dan Live) of probeer het na de sessie';
+function liveNow(){ // is an F1 session running now, according to the (remembered) calendar?
+  const n=Date.now();let ss=S.sessions||[];if(!ss.length)try{ss=JSON.parse(localStorage.getItem('cal'+new Date().getFullYear())||'[]')}catch(e){}
+  return ss.some(s=>T(s.date_start)-9e5<n&&T(s.date_end)+36e5>n)}
 async function api(ep,qs=''){
   const url=API+ep+(qs?'?'+qs:''),liveish=S.mode==='live'||/latest|date>/.test(qs);
   if(!liveish&&CACHE.has(url))return CACHE.get(url);
   for(let a=0;a<4;a++){
     await takeSlot();
-    const r=await fetch(url,{headers:S.token?{Authorization:'Bearer '+S.token}:{}});
+    let r;try{r=await fetch(url,{headers:S.token?{Authorization:'Bearer '+S.token}:{}})}
+    catch(x){ // OpenF1's "locked" answer has no CORS header, so the browser only reports a failed fetch
+      const live=liveNow(),e=new Error(live?LOCKMSG:'OpenF1 reageert niet. Rijdt er nu een sessie, dan laat OpenF1 alleen betalende accounts toe, ook voor oude races. Anders: controleer je internet');
+      e.auth=live;e.lock=live;throw e}
     if(r.status===429){await sleep(2000*(a+1));continue}
     if(r.status===404)return [];
-    if(r.status===401||r.status===403){const e=new Error('auth');e.auth=true;throw e}
+    if(r.status===401||r.status===403){let d='';try{d=(await r.json()).detail||''}catch(x){}
+      // during a live session OpenF1 locks everything (also past races) for accounts without a key
+      const lock=/session in progress/i.test(d),e=new Error(lock?LOCKMSG:'geen toegang: token verlopen of geen Sponsor-account');
+      e.auth=true;e.lock=lock;throw e}
     if(!r.ok)throw new Error('HTTP '+r.status);
     const j=await r.json(),out=Array.isArray(j)?j:[];
     if(!liveish&&!ep.startsWith('location')){CACHE.set(url,out);if(CACHE.size>60)CACHE.delete(CACHE.keys().next().value)}
@@ -356,7 +366,9 @@ for(let y=now.getFullYear();y>=2023;y--)$('year').insertAdjacentHTML('beforeend'
 async function loadYear(y){
   status('Kalender laden…');
   try{
-    const ss=(await api('sessions','year='+y)).filter(s=>!s.is_cancelled).sort((a,b)=>T(a.date_start)-T(b.date_start));
+    let ss,calErr=null;
+    try{ss=(await api('sessions','year='+y)).filter(s=>!s.is_cancelled).sort((a,b)=>T(a.date_start)-T(b.date_start));try{localStorage.setItem('cal'+y,JSON.stringify(ss))}catch(x){}}
+    catch(e){const c=localStorage.getItem('cal'+y);if(!c)throw e;ss=JSON.parse(c);calErr=e} // remembered calendar when OpenF1 is locked or offline
     S.sessions=ss;
     const n=Date.now();
     $('sess').innerHTML=ss.map((s,i)=>{const past=T(s.date_end)<n,live=T(s.date_start)-18e5<n&&T(s.date_end)+18e5>n;
@@ -364,15 +376,16 @@ async function loadYear(y){
     let pick=-1;ss.forEach((s,i)=>{if(T(s.date_end)+18e5<n&&s.session_type==='Race')pick=i});
     if(pick<0)ss.forEach((s,i)=>{if(T(s.date_end)<n)pick=i});
     if(pick>=0)$('sess').value=pick;
-    status(ss.length?'Kies een sessie en klik Terugkijken':'Geen sessies gevonden');
+    if(calErr)status('Kalender uit het geheugen. Let op: '+calErr.message+'.',true);
+    else status(ss.length?'Kies een sessie en klik Terugkijken':'Geen sessies gevonden');
     return pick;
-  }catch(e){status('Kon de kalender niet laden ('+e.message+'). Open dit bestand in Chrome, Edge of Safari met internet.',true);return -1}
+  }catch(e){status('Kon de kalender niet laden: '+e.message+'.',true);return -1}
 }
 
 /* ---------- loading a session ---------- */
 function reset(){
   stopPolls();S.src=null;S.gen++;S.playing=false;$('play').textContent='▶';
-  Object.assign(S,{wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
+  Object.assign(S,{ot:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
 }
 function setDrivers(arr){for(const d of arr)S.drivers[d.driver_number]=d}
 function setLaps(arr){
@@ -407,8 +420,12 @@ async function buildTrack(){
   if(!best)return;
   const pts=await api('location',`session_key=${S.sess.session_key}&driver_number=${best.dn}&date>=${iso(best.s)}&date<${iso(best.s+best.d*1000+400)}`);
   const tr=pts.filter(p=>p.x||p.y).map(p=>[p.x,p.y]);
-  if(tr.length>50){S.track=tr;trackCum();geoAlign();fit();maybeAlign()}
+  if(tr.length>50){S.track=tr;trackCum();geoAlign();fit();maybeAlign();saveTrack()}
 }
+// remember each circuit's outline, so live via MultiViewer can draw the track at once instead of after the first lap
+const trackKey=s=>s&&(s.circuit_short_name||s.location)?'trk:'+(s.circuit_short_name||s.location):null;
+function saveTrack(){const k=trackKey(S.sess);if(k&&S.track.length>50)try{localStorage.setItem(k,JSON.stringify(S.track.map(([x,y])=>[Math.round(x),Math.round(y)])))}catch(e){}}
+function loadSavedTrack(){const k=trackKey(S.sess);try{const t=k&&JSON.parse(localStorage.getItem(k)||'null');if(t&&t.length>50){S.track=t;trackCum();geoAlign();fit();maybeAlign();return true}}catch(e){}return false}
 async function loadSession(s){
   reset();lastRain=null;WS.free=false;CMP.key='';CMP.picked=false;CMP.data=null;TY_SEL.clear();TEL.dn=null;HIST.key='';HIST.grid=null;HIST.last=-1;RA.pause();raKey=null;raSig='';raLastT=0;S.mode='replay';S.sess=s;setLive(false);
   S.t0=T(s.date_start);S.t1=T(s.date_end);S.t=S.t0;
@@ -418,7 +435,7 @@ async function loadSession(s){
     status('Coureurs en rondetijden laden…');
     const [dr,lp]=await Promise.all([api('drivers','session_key='+sk),api('laps','session_key='+sk)]);if(g!==S.gen)return;
     setDrivers(dr);setLaps(lp);
-  }catch(e){status('Laden mislukt: '+e.message+'. Probeer het nog eens.',true);return}
+  }catch(e){status('Laden mislukt: '+e.message+(e.lock?'.':'. Probeer het nog eens.'),true);return}
   let end=S.t1;for(const dn in S.laps)for(const l of S.laps[dn])if(l.e&&l.e>end)end=l.e;S.t1=end+60000;
   let first=null;for(const dn in S.laps){const l=S.laps[dn].find(l=>l.n===2);if(l&&l.s&&(!first||l.s<first))first=l.s}
   S.t=isRace()&&first?first-150000:S.t0;
@@ -435,6 +452,8 @@ async function loadSession(s){
     ['boardradio',async()=>{S.radio=(await api('team_radio','session_key='+sk)).map(r=>({...r,t:T(r.date)})).filter(r=>r.recording_url).map(r=>{try{r.recording_url=new URL(r.recording_url).href}catch(e){}return r}).sort((a,b)=>a.t-b.t)}],
   ];
   if(isRace())jobs.push(['gaten',async()=>addSeries(S.iv,await api('intervals','session_key='+sk),(r,t)=>({t,gap:r.gap_to_leader,int:r.interval}))]);
+  // OpenF1's own list of overtakes; when it is missing the dashboard keeps deriving them from the positions
+  if(isRace())jobs.push(['inhaalacties',async()=>{let o=[];try{o=await api('overtakes','session_key='+sk)}catch(e){}if(g===S.gen)S.ot=o.map(r=>({t:T(r.date),a:r.overtaking_driver_number,b:r.overtaken_driver_number})).filter(r=>r.t&&r.a&&r.b).sort((x,y)=>x.t-y.t)}]);
   await Promise.all(jobs.map(([n,f])=>f().then(()=>{if(g===S.gen)renderAll(true)}).catch(e=>problems.push(n+' ('+e.message+')'))));
   if(isRace()&&g===S.gen)loadChamp(sk);
   if(g!==S.gen)return;
@@ -592,8 +611,10 @@ function flagState(t){
     if(m.t>t)break;const f=(m.flag||'').toUpperCase(),msg=(m.message||'').toUpperCase();
     if(m.category==='SafetyCar'){if(/VIRTUAL SAFETY CAR DEPLOYED|VSC DEPLOYED/.test(msg))st.sc='VSC';else if(/VIRTUAL SAFETY CAR ENDING|VSC ENDING/.test(msg))st.sc=null;else if(/SAFETY CAR DEPLOYED/.test(msg))st.sc='SC';else if(/IN THIS LAP/.test(msg)&&st.sc==='SC')st.sc='SCIN'}
     if(m.scope==='Sector'&&m.sector){if(f==='YELLOW'||f==='DOUBLE YELLOW')st.sec[m.sector]=f;else if(f==='CLEAR'||f==='GREEN')delete st.sec[m.sector]}
-    if(f==='RED'||/RED FLAG/.test(msg)){st.red=true;st.sec={}}
-    else if(m.scope==='Track'||(!m.scope&&!m.sector)){if(f==='GREEN'||f==='CLEAR'||/TRACK CLEAR|GREEN LIGHT|RACE WILL RESUME|SESSION WILL RESUME/.test(msg)&&!/PIT EXIT CLOSED/.test(msg)){st.red=false;st.sc=null;st.sec={}}else if(f==='CHEQUERED'){st.sc=null;st.red=false}}
+    // a red flag, not a steward note about something that happened under one
+    if(f==='RED'||/RED FLAG/.test(msg)&&!/UNDER (THE )?RED FLAG|NOTED|INVESTIGAT|PENALTY|REVIEWED/.test(msg)){st.red=true;st.sec={}}
+    // "RACE WILL RESUME AT 15:30" is announced while the red flag is still out, so only green or track clear ends it
+    else if(m.scope==='Track'||(!m.scope&&!m.sector)){if(f==='GREEN'||f==='CLEAR'||/TRACK CLEAR|GREEN LIGHT/.test(msg)&&!/PIT EXIT CLOSED/.test(msg)){st.red=false;st.sc=null;st.sec={}}else if(f==='CHEQUERED'){st.sc=null;st.red=false}}
   }
   return st;
 }
@@ -637,6 +658,11 @@ const CIRC={'Melbourne':[-37.8497,144.968],'Shanghai':[31.3389,121.2197],'Suzuka
  'Madring':[40.4656,-3.6144],'Baku':[40.3725,49.8533],'Kuala Lumpur':[2.7608,101.7382],'Sepang':[2.7608,101.7382],'Singapore':[1.2914,103.864],'Austin':[30.1346,-97.6359],
  'Mexico City':[19.4042,-99.0907],'Interlagos':[-23.7036,-46.6997],'Las Vegas':[36.1162,-115.1680],'Lusail':[25.49,51.4542],'Yas Marina Circuit':[24.4672,54.6031],
  'Imola':[44.3439,11.7167],'Lusail International Circuit':[25.49,51.4542]};
+// approximate time lost by a pit stop under green, per circuit (seconds); the pit lanes differ a lot in length and speed limit
+const PITLOSS={'Melbourne':19,'Shanghai':23,'Suzuka':22.5,'Sakhir':23,'Jeddah':20,'Miami':20,'Montreal':18.5,'Monte Carlo':19.5,'Catalunya':22,'Spielberg':20.5,
+ 'Silverstone':20,'Spa-Francorchamps':19,'Hungaroring':20.5,'Zandvoort':21,'Monza':24,'Madring':21,'Baku':20.5,'Singapore':28,'Austin':20.5,'Mexico City':22,
+ 'Interlagos':20.5,'Las Vegas':20,'Lusail':26,'Lusail International Circuit':26,'Yas Marina Circuit':22,'Imola':27};
+const pitLoss=()=>{const s=S.sess||{};return PITLOSS[s.circuit_short_name]||PITLOSS[s.location]||21};
 const RAD={on:true,host:'',frames:[],imgs:new Map(),km:40};
 async function loadRadar(){
   try{const r=await fetch('https://api.rainviewer.com/public/weather-maps.json');const j=await r.json();
@@ -1369,6 +1395,7 @@ async function startMvLive(){
     if(!sess){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
       sess={session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:new Date().getFullYear()}}
     if(g!==S.gen)return;S.sess=sess;S.t0=T(sess.date_start)||Date.now()-36e5;S.t1=T(sess.date_end)||Date.now()+36e5;MVL.sessPath=si.Path;
+    MVL.fromCache=loadSavedTrack(); // a remembered outline now; replaced by this session's own lap once one is complete
     try{initRadarMap()}catch(e){}
     mvIngest(st);S.t=(mvTrackNow()||Date.now())-1200;
     MVL.timer=setInterval(mvLivePoll,1000);S.polls.push(MVL.timer,setInterval(()=>loadChamp(S.sess.session_key),60000));
@@ -1413,12 +1440,12 @@ function mvIngest(st){
   // team radio
   const caps=vals(st.TeamRadio&&st.TeamRadio.Captures);
   if(caps.length!==MVL.radioN&&MVL.sessPath){MVL.radioN=caps.length;S.radio=caps.filter(c=>c&&c.Path).map(c=>({date:utc(c.Utc),t:T(utc(c.Utc)),driver_number:+c.RacingNumber,recording_url:'https://livetiming.formula1.com/static/'+MVL.sessPath+c.Path})).sort((a,b)=>a.t-b.t)}
-  if(!S.track.length&&Date.now()-MVL.trackTried>5000){MVL.trackTried=Date.now();mvTrackFromLaps()}
+  if((!S.track.length||MVL.fromCache)&&Date.now()-MVL.trackTried>5000){MVL.trackTried=Date.now();mvTrackFromLaps()}
 }
 function mvTrackFromLaps(){ // build the circuit outline from a completed live lap
   let best=null;for(const dn in S.laps)for(const l of S.laps[dn])if(l.d&&l.n>1&&!l.pit&&(!best||l.d<best.d))best={...l,dn};if(!best)return;
   const pts=[];for(const [k,c] of S.chunks){const a=c[best.dn];if(a)for(const q of a)if(q.t>=best.s&&q.t<=best.s+best.d*1000+400)pts.push(q)}
-  pts.sort((a,b)=>a.t-b.t);if(pts.length>50){S.track=pts.map(q=>[q.x,q.y]);trackCum();geoAlign();fit();maybeAlign()}
+  pts.sort((a,b)=>a.t-b.t);if(pts.length>50){S.track=pts.map(q=>[q.x,q.y]);MVL.fromCache=false;trackCum();geoAlign();fit();maybeAlign();saveTrack()}
 }
 function mvStart(){MV.on=true;mvSave();clearInterval(MV.timer);mvPoll();MV.timer=setInterval(mvPoll,2000)}
 function mvStop(){MV.on=false;mvSave();clearInterval(MV.timer);MV.ok=false}
@@ -1429,6 +1456,10 @@ function detectAction(rows){ // a real overtake between two close cars (not a pi
   if(!isRace())return;const now={},P=ACTPREV;for(const r of rows)if(r.p)now[r.dn]=r.p;ACTPREV={t:S.t,p:now};
   if(!P||Math.abs(S.t-P.t)>3000||!S.playing)return;if(ACT&&S.t<ACT.until)return;
   const pitNear=dn=>{const r=rows.find(x=>x.dn==dn),ls=S.laps[dn]||[];return ls.some(l=>l.pit&&Math.abs(l.n-(r?r.cur:0))<=1)};
+  if(S.ot&&S.ot.length){for(const o of S.ot){if(o.t<=P.t)continue;if(o.t>S.t)break;
+      const ra=rows.find(x=>x.dn==o.a);if(!ra||ra.cur<1||pitNear(o.a)||pitNear(o.b))continue;
+      ACT={a:o.a,b:o.b,at:S.t,until:S.t+9000};$('onb').classList.add('act');break}
+    return}
   for(const r of rows){if(!r.p||P.p[r.dn]!==r.p+1)continue;const b=rows.find(x=>x.p===r.p+1&&P.p[x.dn]===r.p);if(!b)continue;
     const g=b.iv&&b.iv.int;if(typeof g==='number'&&g>2)continue;if(pitNear(r.dn)||pitNear(b.dn)||r.cur<1)continue;
     ACT={a:r.dn,b:b.dn,at:S.t,until:S.t+9000};$('onb').classList.add('act');break}
@@ -1682,7 +1713,7 @@ function drawCircle(cv=CC,compact=false){
     if(big&&sec){const [tx,ty]=pt(a,R-28);g.fillText(sec,tx,ty)}}
   // pit window for the selected car (or the leader)
   const sel=cars.find(c=>String(c.r.dn)===String(S.sel))||cars[0];
-  if(sel){const base=21,loss=st.sc==='SC'||st.sc==='SCIN'?base*.55:st.sc==='VSC'?base*.7:base;
+  if(sel){const base=pitLoss(),loss=st.sc==='SC'||st.sc==='SCIN'?base*.55:st.sc==='VSC'?base*.7:base;
     g.lineCap='butt';g.lineWidth=22;g.strokeStyle='rgba(150,70,220,.45)';g.beginPath();g.arc(X,Y,R,ang(sel.g),ang(sel.g+loss));g.stroke();
     for(const [k,c,t] of [[base*.55,'#ffa31a','SC'],[base*.7,'#ffd400','VSC'],[base,'#b46cff','pit']]){const a=ang(sel.g+k),[x1,y1]=pt(a,R-14),[x2,y2]=pt(a,R+14);g.strokeStyle=c;g.lineWidth=3;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();const [tx,ty]=pt(a,R-34);g.fillStyle=c;g.font='700 10px "Titillium Web",sans-serif';g.fillText(t,tx,ty)}
     // gap to the car ahead
