@@ -386,7 +386,7 @@ async function loadYear(y){
 /* ---------- loading a session ---------- */
 function reset(){
   stopPolls();f2Close();f1dClose();S.src=null;S.gen++;try{f2UI()}catch(e){}S.playing=false;$('play').textContent='▶';
-  Object.assign(S,{ot:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
+  Object.assign(S,{ot:[],passes:[],wx:[],radio:[],drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),pending:new Set(),track:[],lastLocT:0,lastPosT:0,lastIvT:0,maxT:0,sel:null});
 }
 function setDrivers(arr){for(const d of arr)S.drivers[d.driver_number]=d}
 function setLaps(arr){
@@ -1407,7 +1407,7 @@ function mvKeepBest(){ // remember each driver's fastest lap telemetry for Verge
 }
 const utc=x=>x?(/Z$|[+-]\d\d:?\d\d$/.test(x)?x:x+'Z'):null;
 const lapSecs=v=>{if(!v)return null;const m=String(v).match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);return m?(+(m[1]||0))*60+ +m[2]:null};
-const gapVal=v=>{if(v==null||v==='')return null;const x=String(v).trim();if(/LAP/i.test(x))return x.startsWith('+')?x:'+'+x;const n=parseFloat(x.replace('+',''));return isNaN(n)?null:n};
+const gapVal=v=>{if(v==null||v==='')return null;const x=String(v).trim();if(/LAP/i.test(x))return x.startsWith('+')?x:'+'+x;const lp=x.match(/^\+?(\d+)\s*L$/i);if(lp)return '+'+lp[1]+' LAP';const n=parseFloat(x.replace('+',''));return isNaN(n)?null:n};
 const vals=o=>Array.isArray(o)?o:o&&typeof o==='object'?Object.keys(o).filter(k=>!k.startsWith('_')).sort((a,b)=>a-b).map(k=>o[k]):[];
 async function mvState(){return (await mvq('{ f1LiveTimingState { SessionInfo DriverList TimingData TimingAppData RaceControlMessages TrackStatus WeatherData LapCount Position TeamRadio } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }'))}
 function mvSessFromInfo(si){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
@@ -1670,17 +1670,29 @@ function mvStop(){MV.on=false;mvSave();clearInterval(MV.timer);MV.ok=false}
 if(MV.wasOn)setTimeout(mvStart,1500);
 $('mvb').onclick=()=>{const box=$('mvbox');const open=!box.classList.contains('on');box.classList.toggle('on',open);if(open&&!MV.on)mvStart();mvUI()};
 
-function detectAction(rows){ // a real overtake between two close cars (not a pit stop) → show it onboard for a few seconds
+// about 4 in 5 position swaps are no real pass: pit stops, lapping a backmarker, shuffles behind the safety car, the start
+const lapped=r=>!!(r&&r.iv&&typeof r.iv.gap==='string'&&/LAP/i.test(r.iv.gap));
+function realPass(ra,rb,t,pitNear){
+  if(!ra||!rb||ra.cur<=1||rb.cur<=1)return false;                 // lap 1: the start, not an overtake
+  if(Math.abs(ra.cur-rb.cur)>1||lapped(ra)!==lapped(rb))return false; // lapping, or being lapped
+  const fs=flagState(t);if(fs.sc||fs.red)return false;              // under safety car, VSC or red flag
+  return !pitNear(ra.dn)&&!pitNear(rb.dn);                          // in- or out-lap of a pit stop
+}
+function notePass(rows,a,b){ // also as a line in race control: F2 and phones have no onboard to show it
+  const d=x=>(S.drivers[x]||{}).name_acronym||x,r=rows.find(x=>x.dn==a),L=S.passes||(S.passes=[]);
+  if(L.some(m=>m.a==a&&m.b==b&&Math.abs(m.t-S.t)<20000))return;
+  L.push({t:S.t,a,b,message:`INHAALACTIE: ${d(a)} gaat voorbij ${d(b)}${r&&r.p?' voor P'+r.p:''}`,_p:true})}
+function detectAction(rows){ // a real overtake between two close cars → show it onboard for a few seconds
   if(!isRace())return;const now={},P=ACTPREV;for(const r of rows)if(r.p)now[r.dn]=r.p;ACTPREV={t:S.t,p:now};
   if(!P||Math.abs(S.t-P.t)>3000||!S.playing)return;if(ACT&&S.t<ACT.until)return;
   const pitNear=dn=>{const r=rows.find(x=>x.dn==dn),ls=S.laps[dn]||[];return ls.some(l=>l.pit&&Math.abs(l.n-(r?r.cur:0))<=1)};
   if(S.ot&&S.ot.length){for(const o of S.ot){if(o.t<=P.t)continue;if(o.t>S.t)break;
-      const ra=rows.find(x=>x.dn==o.a);if(!ra||ra.cur<1||pitNear(o.a)||pitNear(o.b))continue;
-      ACT={a:o.a,b:o.b,at:S.t,until:S.t+9000};$('onb').classList.add('act');break}
+      const ra=rows.find(x=>x.dn==o.a),rb=rows.find(x=>x.dn==o.b);if(!realPass(ra,rb,o.t,pitNear))continue;
+      ACT={a:o.a,b:o.b,at:S.t,until:S.t+9000};notePass(rows,o.a,o.b);$('onb').classList.add('act');break}
     return}
   for(const r of rows){if(!r.p||P.p[r.dn]!==r.p+1)continue;const b=rows.find(x=>x.p===r.p+1&&P.p[x.dn]===r.p);if(!b)continue;
-    const g=b.iv&&b.iv.int;if(typeof g==='number'&&g>2)continue;if(pitNear(r.dn)||pitNear(b.dn)||r.cur<1)continue;
-    ACT={a:r.dn,b:b.dn,at:S.t,until:S.t+9000};$('onb').classList.add('act');break}
+    const g=b.iv&&b.iv.int;if(typeof g==='number'&&g>2)continue;if(!realPass(r,b,S.t,pitNear))continue;
+    ACT={a:r.dn,b:b.dn,at:S.t,until:S.t+9000};notePass(rows,r.dn,b.dn);$('onb').classList.add('act');break}
 }
 document.querySelector('#onb .ot').onclick=e=>{if(e.target.id==='onbMV'){if(window.ONBPAIR)mvOnboard(ONBPAIR[1],true);return}if(e.target.id==='onbX'){if(ACT)ACT.until=0;if(BATTLE)$('battleb').click();return}const b=e.target.closest('[data-m]');if(!b)return;ONBM=b.dataset.m;for(const x of document.querySelectorAll('#onb .ot button'))x.classList.toggle('on',x===b)};
 function nearestIdx(x,y){let bi=0,bd=1e18;const tr=S.track;for(let k=0;k<tr.length;k++){const d=(tr[k][0]-x)**2+(tr[k][1]-y)**2;if(d<bd){bd=d;bi=k}}return bi}
@@ -2206,8 +2218,8 @@ function renderHeader(rows){
   else if(!fl){f.className='flag';f.textContent='–'}
   else if(fl.category==='SafetyCar'){const end=/ENDING|IN THIS LAP/i.test(fl.message);f.className='flag '+(end?'GREEN':'SC');f.textContent=end?'SC KOMT BINNEN':/VIRTUAL/i.test(fl.message)?'VSC':'SAFETY CAR'}
   else{const k=fl.flag.split(' ')[0];f.className='flag '+k;f.textContent={GREEN:'GROEN',YELLOW:'GEEL',RED:'ROOD',CHEQUERED:'FINISH',CLEAR:'GROEN'}[k]||fl.flag;if(k==='CLEAR')f.className='flag GREEN'}
-  const rc=[...S.rc,...(WXM==='uit'?[]:wxEvents())].filter(m=>m.t<=S.t).sort((a,b)=>a.t-b.t).slice(-40).reverse();
-  const html=rc.length?rc.map(m=>{const [k,c]=m._w?['W','#2f8cff']:msgClass(m);return `<div><b>${fmtClock(m.t)}${m.lap_number?' · R'+m.lap_number:''}</b>${c?`<i class="sw" style="background:${c}"></i>`:''}<span class="m-${k}">${m.message}</span></div>`}).join(''):'<div class="dim">Nog geen race control-berichten</div>';
+  const rc=[...S.rc,...(S.passes||[]),...(WXM==='uit'?[]:wxEvents())].filter(m=>m.t<=S.t).sort((a,b)=>a.t-b.t).slice(-40).reverse();
+  const html=rc.length?rc.map(m=>{const [k,c]=m._w?['W','#2f8cff']:m._p?['Y','#ffd400']:msgClass(m);return `<div><b>${fmtClock(m.t)}${m.lap_number?' · R'+m.lap_number:''}</b>${c?`<i class="sw" style="background:${c}"></i>`:''}<span class="m-${k}">${m.message}</span></div>`}).join(''):'<div class="dim">Nog geen race control-berichten</div>';
   if($('rc').dataset.n!=WXM+rc.length+':'+(rc[0]&&rc[0].t)){$('rc').innerHTML='<div class="rch">Race control</div>'+html;$('rc').dataset.n=WXM+rc.length+':'+(rc[0]&&rc[0].t)}
 }
 function renderGrid(rows,overall){
