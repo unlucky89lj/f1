@@ -621,7 +621,7 @@ function titleBox(list,ev,proj,src){ // list [{dn,ab,name,c,pts,out}], ev [{n,ma
       if(!rv.length)txt='kampioen';
       else if(one){let p=0;for(let k=one.P.length;k>=1;k--)if(rv.every(y=>x.pts+ptsAt(one.P,k)>y.pts+(k===1?one.P[1]:one.P[0])))p=Math.max(p,k);
         if(rv.every(y=>x.pts>y.pts+one.P[0]))txt='zeker kampioen';
-        else{const c=titleCond(x,rv[0],one.P,p+1);txt=(p?`zeker kampioen bij P${p} of beter`:'')+(c.length?(p?'; of bij ':'kampioen bij ')+c.join(', of '):'')||'moet punten pakken'}}
+        else{const c=titleCond(x,rv[0],one.P,p+1);txt=(p?(p===1?'zeker kampioen bij een zege':`zeker kampioen bij P${p} of beter`):'')+(c.length?(p?'; of bij ':'kampioen bij ')+c.join(', of '):'')||'moet punten pakken'}}
       else{const need=Math.max(...rv.map(y=>y.pts+left))-x.pts+1;txt=`zeker kampioen met nog ${need} punten`}}
     else{const c=one?titleCond(x,top,one.P):[];txt=c.length?'kampioen bij '+c.join(', of '):`moet ${top.pts-x.pts+1} punten meer halen dan ${top.ab}`}
     const pr=proj&&proj[x.dn]!=null?x.pts+proj[x.dn]:null;
@@ -631,7 +631,7 @@ function titleBox(list,ev,proj,src){ // list [{dn,ab,name,c,pts,out}], ev [{n,ma
     if(a&&b)nowTxt=`<p class="tfnow">${ev.length===1?'Als de race zo eindigt':'Zoals de race nu staat'}: <b style="color:${a.c}">${a.name}</b> ${a.v} punten, ${b.ab} ${b.v}${ev.length===1?(a.v===b.v?' · gelijk: wie de meeste races won, wordt kampioen':' · <b>'+a.ab+' kampioen</b>'):''}</p>`}
   return `<div class="tf"><h2>Titelstrijd</h2><h3>Nog ${ev.map(e=>e.n+(e.now?' (bezig)':'')).join(' en ')}: ${left} punten te verdienen · ${src}</h3>${nowTxt}
     <table class="st">${proj?'<tr class="dim"><td></td><td class="pts" style="font-size:11px">stand</td><td></td><td class="pts" style="font-size:11px;color:var(--yellow)">nu</td><td></td></tr>':''}${rows.join('')}</table>
-    <p class="dim tfn">Bij gelijke punten wint wie de meeste races won.${ev.some(e=>e.x)?' '+ev.filter(e=>e.x).map(e=>e.x).join(' '):''}</p></div>`}
+    <p class="dim tfn">Bij gelijke punten wint wie de meeste races won.${one&&one.fl?' De voorwaarden rekenen zonder het punt voor de snelste ronde.':''}${ev.some(e=>e.x)?' '+ev.filter(e=>e.x).map(e=>e.x).join(' '):''}</p></div>`}
 function projFrom(P){const o={};for(const r of lastRows||[])if(r.p)o[r.dn]=ptsAt(P,r.p);return o}
 function f1Title(c){ // from the OpenF1 standings after race c.sk
   const ss=S.sessions||[],t0=c.t||0;let ev=ss.filter(s=>s.session_type==='Race'&&T(s.date_start)>t0).map(s=>{const sp=/sprint/i.test(s.session_name);
@@ -640,25 +640,26 @@ function f1Title(c){ // from the OpenF1 standings after race c.sk
   const list=c.d.map(r=>{const x=c.names[r.driver_number]||{};return {dn:r.driver_number,ab:x.name_acronym||('#'+r.driver_number),name:x.full_name||x.name_acronym||('#'+r.driver_number),c:col(x),pts:r.points_current}});
   const cur=ev.find(e=>S.sess&&isRace()&&(e.now||e.sk===S.sess.session_key));
   return titleBox(list,ev.map(e=>({...e,n:e.n.trim()})),cur?projFrom(cur.P):null,'na '+c.label)}
-function f2Sprint(){try{const v=JSON.parse(localStorage.getItem('f2sprint')||'null');return v&&v.key===F2STAND.key?v:null}catch(e){return null}}
-function f2SaveSprint(d,lines){ // remember the Abu Dhabi sprint result: on Sunday the F2 feed shows only the feature race
-  const dt=d.data||[],head=dt[1]||{},rd=(d.racedetailsfeed||[])[1]||{};if(!/sprint/i.test(head.Session||rd.Session||''))return;
-  if(`${rd.Season}:${rd.Round}`!==F2STAND.key||f2Sprint())return;
+function f2Res(){try{const v=JSON.parse(localStorage.getItem('f2res')||'null');return v&&v.key===F2STAND.key?v:{key:F2STAND.key}}catch(e){return {key:F2STAND.key}}}
+function f2SaveResult(d,lines){ // remember each Abu Dhabi race result: the F2 feed only shows the latest session
+  const dt=d.data||[],head=dt[1]||{},rd=(d.racedetailsfeed||[])[1]||{},nm=head.Session||rd.Session||'',kind=/sprint/i.test(nm)?'sprint':/feature/i.test(nm)?'feature':null;
+  if(!kind||`${rd.Season}:${rd.Round}`!==F2STAND.key)return;const R=f2Res();if(R[kind])return;
   const pos={};for(const k in lines){const L=lines[k],dn=+(L&&L.driver||{}).RacingNumber,p=+((L.position||{}).Value);if(dn&&p)pos[dn]=p}
   let fl=null;const sf=(d.statsfeed||[])[1]||{};for(const k in sf){const b=sf[k]&&sf[k].PersonalBestLapTime;if(b&&b.Position==='1')fl=+k}
-  try{localStorage.setItem('f2sprint',JSON.stringify({key:F2STAND.key,pos,fl}))}catch(e){}}
+  R[kind]={pos,fl};try{localStorage.setItem('f2res',JSON.stringify(R))}catch(e){}}
 function f2StandList(){
-  const sp=f2Sprint();return F2STAND.d.map(([dn,name,pts])=>{let add=0;if(sp&&dn){add=ptsAt(PTS_F2S,sp.pos[dn]);if(sp.fl===dn&&sp.pos[dn]<=10)add++}
-    const tm=dn&&F2TM[dn];return {dn,ab:name.split('. ').pop().slice(0,3).toUpperCase(),name,c:'#'+(tm?tm[1]:'888888'),pts:pts+add,add,out:!dn}})}
+  const R=f2Res(),add1=(r,P,dn)=>!r||!dn?0:ptsAt(P,r.pos[dn])+(r.fl===dn&&r.pos[dn]<=10?1:0);
+  return F2STAND.d.map(([dn,name,pts])=>{const add=add1(R.sprint,PTS_F2S,dn)+add1(R.feature,PTS_F2F,dn),tm=dn&&F2TM[dn];
+    return {dn,ab:name.split('. ').pop().slice(0,3).toUpperCase(),name,c:'#'+(tm?tm[1]:'888888'),pts:pts+add,add,out:!dn}})}
 function renderStandF2(){
-  const sp=f2Sprint(),list=f2StandList(),ev=[];
-  const k=S.sess&&S.sess.session_key||'',here=k.includes(F2STAND.key)&&isRace(),isSp=here&&/sprint/i.test(S.sess.session_name),isFe=here&&!isSp;
-  if(!sp)ev.push({n:'sprintrace',max:11,P:PTS_F2S,now:isSp,x:'Sprintrace: 10-8-6-5-4-3-2-1 en 1 punt voor de snelste ronde (in de top 10).'});
-  ev.push({n:'hoofdrace',max:26,P:PTS_F2F,now:isFe,x:'Hoofdrace: 25-18-15-12-10-8-6-4-2-1 en 1 punt voor de snelste ronde; de 2 pole-punten zijn al vergeven.'});
-  const proj=isSp&&!sp?projFrom(PTS_F2S):isFe?projFrom(PTS_F2F):null;
-  const src=F2STAND.label+(sp?', met de sprintrace':'');
+  const R=f2Res(),list=f2StandList(),ev=[];
+  const k=S.sess&&S.sess.session_key||'',here=k.includes(F2STAND.key),race=here&&isRace(),isSp=race&&/sprint/i.test(S.sess.session_name),isFe=race&&!isSp;
+  if(!R.sprint)ev.push({n:'sprintrace',max:11,P:PTS_F2S,fl:1,now:isSp,x:'Sprintrace: 10-8-6-5-4-3-2-1 en 1 punt voor de snelste ronde (in de top 10).'});
+  if(!R.feature)ev.push({n:'hoofdrace',max:26,P:PTS_F2F,fl:1,now:isFe,x:'Hoofdrace: 25-18-15-12-10-8-6-4-2-1 en 1 punt voor de snelste ronde; de 2 pole-punten zijn al vergeven.'});
+  const proj=isSp&&!R.sprint?projFrom(PTS_F2S):isFe&&!R.feature?projFrom(PTS_F2F):null;
+  const src=F2STAND.label+(R.sprint?', met de sprintrace':'')+(R.feature?' en de hoofdrace':'');
   const rows=[...list].sort((a,b)=>b.pts-a.pts).map((x,i)=>`<tr><td class="pos">${i+1}</td><td><span class="drv"><i style="background:${x.c}"></i>${x.name}</span></td><td class="gain">${x.add?'+'+x.add:''}</td><td class="pts">${x.pts}</td></tr>`).join('');
-  $('stand').innerHTML=titleBox(list,ev,proj,src)+`<div class="stand"><div><h2>F2 coureurs</h2><h3>Stand ${src} · bron: fiaformula2.com${sp?' · groen = punten in de sprintrace':''}</h3><table class="st">${rows}</table></div></div>`;
+  $('stand').innerHTML=(here?'':'<p class="dim">De F2-stand staat alleen in de app voor de slotronde van 2026 in Abu Dhabi.</p>')+titleBox(list,ev,proj,src)+`<div class="stand"><div><h2>F2 coureurs</h2><h3>Stand ${src} · bron: fiaformula2.com${R.sprint||R.feature?' · groen = punten in Abu Dhabi':''}</h3><table class="st">${rows}</table></div></div>`;
 }
 
 /* ---------- standings at time t ---------- */
@@ -1648,7 +1649,7 @@ function f2Ingest(d,now){
     c.ph=ph}
   // banner text
   const sf=d.sessionfeed||[],tm=d.timefeed||[],sv2=(sf[1]||{}).Value||'',run=tm[1]===true||/start|resume/i.test(sv2),rem=tm[2]&&tm[2]!=='00:00:00'?tm[2]:'';
-  if(/finish/i.test(sv2))try{f2SaveSprint(d,(d.data||[])[2]||{})}catch(e){}
+  if(/finish/i.test(sv2))try{f2SaveResult(d,(d.data||[])[2]||{})}catch(e){}
   if(/finish/i.test(sv2)&&!F2.fin){F2.fin=true;const t=T(utc(sf[0]))||now;S.rc.push({t,date:iso(t),flag:'CHEQUERED',scope:'Track',message:'CHEQUERED FLAG'});S.rc.sort((a,b)=>a.t-b.t)}
   const label=`${S.sess.location} — ${NL[S.sess.session_name]||S.sess.session_name}`;
   F2.head=run?`F2 LIVE — ${label}${rem?' · nog '+rem:''} · plek op de baan geschat uit sectortijden`:`F2 — ${label} · ${/finish|end/i.test(sv2)||!rem?'afgelopen, dit is de uitslag':'staat stil'}`;

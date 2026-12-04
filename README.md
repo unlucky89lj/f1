@@ -11,7 +11,7 @@ De knop **F2 live** toont de Formule 2, rechtstreeks uit de officiële F2 live t
 - Tijdentoren met snelste en laatste ronde, gaten, teamkleuren, weer, commentaar en vlaggen (safety car, VSC, rode vlag, finish).
 - De F2-feed geeft geen GPS. De plek van elke auto op de baan is daarom geschat uit zijn sectortijden.
 - Alleen live. Na een sessie toont het de uitslag van de laatste sessie. Er is geen terugkijken, en geen banden, telemetrie of boardradio.
-- WK-stand met titelstrijd voor de slotronde in Abu Dhabi. De F2-site laat zijn stand niet door een browser lezen, dus de stand van na de kwalificatie staat in de app. De punten van de sprintrace worden onthouden zodra je F2 live opent nadat die race klaar is.
+- WK-stand met titelstrijd voor de slotronde in Abu Dhabi. De F2-site laat zijn stand niet door een browser lezen, dus de stand van na de kwalificatie staat in de app. De uitslagen van de sprintrace en de hoofdrace worden onthouden zodra je F2 live opent nadat die race klaar is.
 
 ## Titelstrijd
 
