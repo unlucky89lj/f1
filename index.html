@@ -1062,7 +1062,7 @@ function histDraw(){
 }
 function syncWeather(force){
   if(!rmap||!S.sess)return;
-  const recent=S.mode==='live'||(rFrames.length&&S.t>=rFrames[0].t-5*60000&&S.t<=Date.now()+60000);
+  const recent=(S.mode==='live'&&!(S.src==='mv'&&mvReplay()))||(rFrames.length&&S.t>=rFrames[0].t-5*60000&&S.t<=Date.now()+60000);
   $('rplay').style.display=WS.free?'':'none';
   if(recent||WS.free){
     if(HIST.active){HIST.active=false;if(HIST.ov)HIST.ov.setOpacity(0)}
@@ -1281,6 +1281,7 @@ const TEL={dn:null,ch:new Map(),pend:new Set(),at:new Map()};
 function telNeed(){
   const dn=S.sel||(window.ONBPAIR&&curView==='map'?ONBPAIR[1]:null);if(!dn||!S.sess){$('tel').classList.remove('on');return}
   if(TEL.dn!==dn){TEL.dn=dn;TEL.ch.clear();TEL.pend.clear()}
+  if(S.src==='mv')return; // telemetry then comes from MultiViewer (mvIngestCar)
   const k=Math.floor((S.t-S.t0)/CH),g=S.gen;
   for(const i of [k,k+1]){const a=S.t0+i*CH,stale=S.mode==='live'&&Date.now()-(TEL.at.get(i)||0)>3000&&a+CH>Date.now()-5000;
     if((TEL.ch.has(i)&&!stale)||TEL.pend.has(i)||a>Date.now())continue;TEL.pend.add(i);
@@ -1288,7 +1289,7 @@ function telNeed(){
       TEL.ch.set(i,arr.map(r=>({t:T(r.date),s:r.speed,th:r.throttle,b:r.brake,g:r.n_gear,r:r.rpm,d:r.drs})).sort((x,y)=>x.t-y.t));TEL.at.set(i,Date.now());TEL.pend.delete(i)}).catch(()=>TEL.pend.delete(i))}
   for(const key of TEL.ch.keys())if(key<k-1||key>k+2)TEL.ch.delete(key);
 }
-function telSamples(t0,t1){const out=[];for(const [,a] of TEL.ch)for(const x of a)if(x.t>=t0&&x.t<=t1)out.push(x);return out.sort((a,b)=>a.t-b.t)}
+function telSamples(t0,t1){if(S.src==='mv')return (MVL.car[TEL.dn||S.sel]||[]).filter(x=>x.t>=t0&&x.t<=t1);const out=[];for(const [,a] of TEL.ch)for(const x of a)if(x.t>=t0&&x.t<=t1)out.push(x);return out.sort((a,b)=>a.t-b.t)}
 function renderTel(){
   const el=$('tel');if(!S.sel||curView!=='map'){el.classList.remove('on');return}
   const d=S.drivers[S.sel]||{},row=(lastRows||[]).find(r=>String(r.dn)===String(S.sel));el.classList.add('on');
@@ -1329,9 +1330,9 @@ function battleTarget(W,H){
 /* ---------- onboard / overhead view of the battle (rebuilt from positions, not video) ---------- */
 let ONBM='helm',ACT=null,ACTPREV=null;
 /* ---------- real F1 TV video through MultiViewer's local API (needs MultiViewer + F1 TV Pro on this computer) ---------- */
-const MV={made:new Set(),on:false,ok:false,err:'',players:[],clock:null,auto:true,follow:true,mine:null,mineDn:null,lastSwap:0,want:null,wantAt:0,timer:null,sess:null};
-try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.auto=o.auto;if(o.follow!=null)MV.follow=o.follow;MV.offs=o.offs||{};MV.wasOn=!!o.on}catch(e){MV.offs={}}
-const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,offs:MV.offs,on:MV.on}))}catch(e){}};
+const MV={made:new Set(),on:false,ok:false,err:'',players:[],clock:null,auto:true,follow:true,tv:true,tvFail:0,mine:null,mineDn:null,lastSwap:0,want:null,wantAt:0,timer:null,sess:null};
+try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.auto=o.auto;if(o.follow!=null)MV.follow=o.follow;if(o.tv!=null)MV.tv=o.tv;MV.offs=o.offs||{};MV.wasOn=!!o.on}catch(e){MV.offs={}}
+const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,tv:MV.tv,offs:MV.offs,on:MV.on}))}catch(e){}};
 async function mvq(query,variables){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),5000);const r=await fetch('http://127.0.0.1:10102/api/graphql',{signal:ctl.signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables})});clearTimeout(to);const j=await r.json();if(j.errors)throw new Error(j.errors[0].message);return j.data}
 async function mvPoll(){
   try{const d=await mvq('{ players { id type state { paused currentTime } driverData { driverNumber tla } streamData { contentId meetingKey sessionKey title } } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }');
@@ -1339,7 +1340,9 @@ async function mvPoll(){
     if(MV.mine&&Date.now()-MV.lastSwap>6000&&!MV.players.some(p=>String(p.id)===String(MV.mine))){MV.mine=null;MV.mineDn=null}
     for(const id of [...MV.made])if(String(id)!==String(MV.mine)&&MV.players.some(p=>String(p.id)===String(id))){MV.made.delete(id);mvq('mutation($id: ID!){ playerDelete(id:$id) }',{id}).catch(()=>{})}
     const sp=MV.players.find(p=>p.streamData&&p.streamData.sessionKey);MV.sess=sp?sp.streamData.sessionKey:null;
-    if(S.src!=='mv'&&MV.sess&&(!S.sess||String(MV.sess)!==String(S.sess.session_key))&&MV.follow&&MV.loadingKey!==MV.sess){MV.loadingKey=MV.sess;api('sessions','session_key='+MV.sess).then(a=>{if(a&&a[0])loadSession(a[0])}).catch(()=>{})}
+    // Live Timing open in MultiViewer: take the data from F1 TV, live and when watching back (OpenF1 is then not needed)
+    if(MV.follow&&MV.tv&&MV.clock&&MV.clock.trackTime&&S.src!=='mv'&&S.mode!=='live'&&!MV.starting&&Date.now()-MV.tvFail>30000&&String(MV.sess)!==String(MV.userStop))startMvLive();
+    else if(!(MV.tv&&MV.clock&&MV.clock.trackTime)&&S.src!=='mv'&&MV.sess&&(!S.sess||String(MV.sess)!==String(S.sess.session_key))&&MV.follow&&MV.loadingKey!==MV.sess){MV.loadingKey=MV.sess;api('sessions','session_key='+MV.sess).then(a=>{if(a&&a[0])loadSession(a[0])}).catch(()=>{})}
   }catch(e){MV.ok=false;MV.err=e.message||String(e);MV.blocked=false;MV.helper=false;
     try{const c2=new AbortController();setTimeout(()=>c2.abort(),2500);const h=await fetch('http://127.0.0.1:10102/status',{signal:c2.signal});MV.helper=h.ok}catch(e3){}
     if(!MV.helper)try{await fetch('http://127.0.0.1:10101/api/graphql',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:'{}'});MV.blocked=true}catch(e2){}}
@@ -1372,38 +1375,62 @@ function mvUI(){
     :`<span style="color:#86efac">Verbonden.</span> ${m?('Open in MultiViewer: '+(m.streamData.title||'video')):'Open in MultiViewer eerst een video van de race.'}<br>${MV.mineDn?('Onboard nu: '+((S.drivers[MV.mineDn]||{}).name_acronym||MV.mineDn)):''}
       <label><input type="checkbox" id="mvAuto" ${MV.auto?'checked':''}> Bij gevecht of inhaalactie automatisch de echte onboard openen</label>
       <label><input type="checkbox" id="mvFollow" ${MV.follow?'checked':''}> Dashboard loopt gelijk met MultiViewer (zelfde sessie en tijd)</label>
+      <label><input type="checkbox" id="mvTv" ${MV.tv?'checked':''}> Data uit F1 TV halen als de Live Timing open staat (live en terugkijken, zonder OpenF1)</label>
       ${MV.clock?'<small style="color:#86efac">Tijd komt uit de Live Timing van MultiViewer.</small>':`<small style="color:#cbd5e1">${S.sess&&MV.offs[S.sess.session_key]!=null?'Gelijkgezet met de video.':'Voor gelijk lopen: open Live Timing in MultiViewer, of zet het dashboard op hetzelfde moment als de video en klik:'}</small><div class="r"><button class="btn" id="mvSync">Nu gelijk met de video</button></div>`}`)+
     `<div class="r"><button class="btn" id="mvOff">${MV.on?'Uitzetten':'Aanzetten'}</button><button class="btn" id="mvClose">Sluiten</button>${MV.ok||MV.helper?'<button class="btn" id="mvQuit">F1 Koppeling stoppen</button>':''}</div>`;
   const sv=mvSave;const ms=$('mvSync');if(ms)ms.onclick=()=>{const v=mvVideo();if(v&&S.sess){MV.offs[S.sess.session_key]=S.t-v.t;mvSave();mvUI()}};
-  const a=$('mvAuto');if(a)a.onchange=()=>{MV.auto=a.checked;sv()};const f=$('mvFollow');if(f)f.onchange=()=>{MV.follow=f.checked;sv()};
+  const a=$('mvAuto');if(a)a.onchange=()=>{MV.auto=a.checked;sv()};const f=$('mvFollow');if(f)f.onchange=()=>{MV.follow=f.checked;sv()};const tv=$('mvTv');if(tv)tv.onchange=()=>{MV.tv=tv.checked;sv()};
   $('mvOff').onclick=()=>{MV.on=!MV.on;if(MV.on)mvStart();else mvStop();mvUI()};$('mvClose').onclick=()=>{box.classList.remove('on')};const q=$('mvQuit');if(q)q.onclick=()=>{fetch('http://127.0.0.1:10102/quit',{method:'POST'}).catch(()=>{});mvStop();mvUI()};
 }
 /* ---------- live data from MultiViewer's F1 live timing (uses the user's F1 TV Pro inside MultiViewer) ---------- */
-const MVL={laps:{},lapList:[],lastPos:{},lastIv:{},posTs:'',rcN:0,wxKey:'',radioN:0,timer:null,sessKey:null,trackTried:0};
+const MVL={laps:{},lapList:[],lastPos:{},lastIv:{},posTs:'',rcN:0,wxKey:'',radioN:0,timer:null,sessKey:null,trackTried:0,car:{},carTs:'',best:{},noCar:false,lastNow:0};
+const MVL_FRESH=()=>({laps:{},lapList:[],lastPos:{},lastIv:{},posTs:'',rcN:0,wxKey:'',radioN:0,trackTried:0,car:{},carTs:'',best:{},lastNow:0});
+const mvReplay=()=>{const t=mvTrackNow();return t!=null&&t<Date.now()-6e5}; // MultiViewer plays an old session, not live
+// telemetry (CarData) is asked separately: if this MultiViewer does not offer it, live timing keeps working without it
+async function mvCar(){if(MVL.noCar)return null;try{const d=await mvq('{ f1LiveTimingState { CarData } }');return d&&d.f1LiveTimingState&&d.f1LiveTimingState.CarData}catch(e){if(/CarData|field|Cannot query/i.test(e.message))MVL.noCar=true;return null}}
+function mvIngestCar(C){
+  const ent=Array.isArray(C)?C:C&&Array.isArray(C.Entries)?C.Entries:C&&C.Utc?[C]:[];
+  for(const e of ent){if(!e||!e.Utc||e.Utc<=MVL.carTs)continue;const t=T(utc(e.Utc));
+    for(const k in (e.Cars||{})){const ch=e.Cars[k]&&e.Cars[k].Channels;if(!ch)continue;
+      (MVL.car[k]=MVL.car[k]||[]).push({t,r:+ch['0']||0,s:+ch['2']||0,g:+ch['3']||0,th:+ch['4']||0,b:+ch['5']||0,d:+ch['45']||0})}
+    MVL.carTs=e.Utc}
+  const old=(mvTrackNow()||Date.now())-18e4;for(const k in MVL.car){const a=MVL.car[k];let i=0;while(i<a.length&&a[i].t<old)i++;if(i)a.splice(0,i)} // keep 3 minutes
+}
+function mvKeepBest(){ // remember each driver's fastest lap telemetry for Vergelijk, before the 3-minute window drops it
+  for(const dn in S.laps){const l=S.laps[dn].filter(l=>l.d&&!l.pit&&l.s&&l.e).sort((a,b)=>a.d-b.d)[0];if(!l||(MVL.best[dn]&&MVL.best[dn].n===l.n))continue;
+    const C=(MVL.car[dn]||[]).filter(x=>x.t>=l.s-500&&x.t<=l.e+500);if(C.length>20)MVL.best[dn]={n:l.n,s:l.s,e:l.e,C}}
+}
 const utc=x=>x?(/Z$|[+-]\d\d:?\d\d$/.test(x)?x:x+'Z'):null;
 const lapSecs=v=>{if(!v)return null;const m=String(v).match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);return m?(+(m[1]||0))*60+ +m[2]:null};
 const gapVal=v=>{if(v==null||v==='')return null;const x=String(v).trim();if(/LAP/i.test(x))return x.startsWith('+')?x:'+'+x;const n=parseFloat(x.replace('+',''));return isNaN(n)?null:n};
 const vals=o=>Array.isArray(o)?o:o&&typeof o==='object'?Object.keys(o).filter(k=>!k.startsWith('_')).sort((a,b)=>a-b).map(k=>o[k]):[];
 async function mvState(){return (await mvq('{ f1LiveTimingState { SessionInfo DriverList TimingData TimingAppData RaceControlMessages TrackStatus WeatherData LapCount Position TeamRadio } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }'))}
 async function startMvLive(){
-  reset();S.mode='live';S.src='mv';setLive(true);const g=S.gen;Object.assign(MVL,{laps:{},lapList:[],lastPos:{},lastIv:{},posTs:'',rcN:0,wxKey:'',radioN:0,trackTried:0});
+  if(MV.starting)return;reset();S.mode='live';S.src='mv';setLive(true);const g=S.gen;Object.assign(MVL,MVL_FRESH());MV.starting=true;
   try{
-    status('Live data uit MultiViewer laden…');
+    status('Data uit F1 TV (MultiViewer) laden…');
     const d=await mvState(),st=d.f1LiveTimingState,si=st&&st.SessionInfo;if(!si)throw new Error('open de Live Timing in MultiViewer');
     MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now();
     let sess=null;try{sess=(await api('sessions','session_key='+si.Key))[0]}catch(e){}
     if(!sess){const off=si.GmtOffset||'00:00:00',sign=off.startsWith('-')?'-':'+',hm=off.replace('-','').slice(0,5);const toIso=x=>x?new Date(Date.parse(x+sign+hm)).toISOString():null;
-      sess={session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:new Date().getFullYear()}}
+      sess={session_key:si.Key,meeting_key:si.Meeting&&si.Meeting.Key,session_name:si.Name,session_type:si.Type,country_name:si.Meeting&&si.Meeting.Country&&si.Meeting.Country.Name,location:si.Meeting&&si.Meeting.Location,circuit_short_name:si.Meeting&&si.Meeting.Circuit&&si.Meeting.Circuit.ShortName,date_start:toIso(si.StartDate),date_end:toIso(si.EndDate),gmt_offset:off,year:si.StartDate?+String(si.StartDate).slice(0,4):new Date().getFullYear()}}
     if(g!==S.gen)return;S.sess=sess;S.t0=T(sess.date_start)||Date.now()-36e5;S.t1=T(sess.date_end)||Date.now()+36e5;MVL.sessPath=si.Path;
     MVL.fromCache=loadSavedTrack(); // a remembered outline now; replaced by this session's own lap once one is complete
     try{initRadarMap()}catch(e){}
-    mvIngest(st);S.t=(mvTrackNow()||Date.now())-1200;
-    MVL.timer=setInterval(mvLivePoll,1000);S.polls.push(MVL.timer,setInterval(()=>loadChamp(S.sess.session_key),60000));
-    status(`LIVE via F1 TV Pro (MultiViewer) — ${sess.country_name||''} ${NL[sess.session_name]||sess.session_name||''}`);
+    mvIngest(st);const c0=await mvCar();if(c0)mvIngestCar(c0);S.t=(mvTrackNow()||Date.now())-1200;MVL.lastNow=mvTrackNow()||0;
+    MVL.timer=setInterval(mvLivePoll,1000);S.polls.push(MVL.timer);if(isRace())loadChamp(S.sess.session_key);if(!mvReplay())S.polls.push(setInterval(()=>loadChamp(S.sess.session_key),60000));
+    status(`${mvReplay()?'Terugkijken':'LIVE'} via F1 TV Pro (MultiViewer) — ${sess.country_name||''} ${NL[sess.session_name]||sess.session_name||''}`);
     renderAll(true);togglePlay(true);
-  }catch(e){setLive(false);S.mode='idle';S.src=null;status('Live via MultiViewer lukt niet: '+e.message,true)}
+  }catch(e){setLive(false);S.mode='idle';S.src=null;MV.tvFail=Date.now();status('Data via MultiViewer lukt niet: '+e.message,true)}
+  MV.starting=false;
 }
-async function mvLivePoll(){if(S.mode!=='live'||S.src!=='mv')return;try{const d=await mvState();if(d.f1LiveTimingClock){MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now()}if(d.f1LiveTimingState)mvIngest(d.f1LiveTimingState)}catch(e){status('Live (MultiViewer): '+e.message,true)}}
+async function mvLivePoll(){if(S.mode!=='live'||S.src!=='mv')return;try{const d=await mvState();if(d.f1LiveTimingClock){MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now()}
+    const si=d.f1LiveTimingState&&d.f1LiveTimingState.SessionInfo,now=mvTrackNow()||0;
+    // another session opened in MultiViewer, or spooled back: start again from MultiViewer's state of that moment
+    if(si&&S.sess&&String(si.Key)!==String(S.sess.session_key)||now&&MVL.lastNow&&now<MVL.lastNow-10000){startMvLive();return}
+    if(now)MVL.lastNow=Math.max(MVL.lastNow,now);
+    if(d.f1LiveTimingState)mvIngest(d.f1LiveTimingState);const c=await mvCar();if(c)mvIngestCar(c);mvKeepBest()}
+  catch(e){status('F1 TV (MultiViewer): '+e.message,true)}}
 function mvIngest(st){
   const now=mvTrackNow()||Date.now(),nowIso=new Date(now).toISOString();
   // drivers
@@ -1617,12 +1644,18 @@ function fillCmpSelects(){
   if(!CMP.picked&&best.length>1){$('cmpA').value=best[0].dn;$('cmpB').value=best[1].dn;CMP.picked=true}
 }
 async function cmpLoad(){
-  if(!S.sess||CMP.busy)return;fillCmpSelects();const A=$('cmpA').value,B=$('cmpB').value,key=S.sess.session_key+':'+A+':'+B;if(CMP.key===key)return drawCmp();
+  if(!S.sess||CMP.busy)return;fillCmpSelects();const A=$('cmpA').value,B=$('cmpB').value,key=S.sess.session_key+':'+A+':'+B+(S.src==='mv'?':'+(MVL.best[A]||{}).n+':'+(MVL.best[B]||{}).n:'');if(CMP.key===key)return drawCmp();
   CMP.busy=true;CMP.key=key;CMP.data=null;$('cmpInfo').textContent='Snelste ronden laden…';drawCmp();
   try{
     const one=async dn=>{const l=(S.laps[dn]||[]).filter(l=>l.d&&!l.pit&&l.e<=Math.max(S.t,S.t1)).sort((a,b)=>a.d-b.d)[0];if(!l)throw new Error('geen ronde voor '+dn);
       const qs=`session_key=${S.sess.session_key}&driver_number=${dn}&date>=${iso(l.s-500)}&date<${iso(l.e+500)}`;
-      const [cd,lo]=await Promise.all([api('car_data',qs),api('location',qs)]);
+      let cd,lo;
+      if(S.src==='mv'){ // F1 TV via MultiViewer: the lap's telemetry was kept while watching, positions are in the chunks
+        const kept=MVL.best[dn]&&MVL.best[dn].n===l.n?MVL.best[dn].C:(MVL.car[dn]||[]).filter(x=>x.t>=l.s-500&&x.t<=l.e+500);
+        if(kept.length<20)throw new Error('nog geen telemetrie van de snelste ronde van '+((S.drivers[dn]||{}).name_acronym||dn)+' (alleen ronden die je via MultiViewer hebt gezien)');
+        cd=kept.map(x=>({date:new Date(x.t).toISOString(),speed:x.s,throttle:x.th,brake:x.b,n_gear:x.g}));lo=[];
+        for(const [,c] of S.chunks){const a=c[dn];if(a)for(const q of a)if(q.t>=l.s-500&&q.t<=l.e+500)lo.push({date:new Date(q.t).toISOString(),x:q.x,y:q.y})}}
+      else [cd,lo]=await Promise.all([api('car_data',qs),api('location',qs)]);
       const L=lo.filter(p=>p.x||p.y).map(p=>({t:T(p.date),x:p.x,y:p.y})).sort((a,b)=>a.t-b.t);let dist=0;L.forEach((p,i)=>{if(i)dist+=Math.hypot(p.x-L[i-1].x,p.y-L[i-1].y)/10;p.d=dist});
       const dAt=t=>{const i=lastLE(L,t);if(i<0)return 0;const p=L[i],q=L[i+1];return q?p.d+(q.d-p.d)*(t-p.t)/((q.t-p.t)||1):p.d};
       const C=cd.map(r=>({t:T(r.date),s:r.speed,th:r.throttle,b:r.brake,g:r.n_gear})).filter(r=>r.t>=l.s&&r.t<=l.e).sort((a,b)=>a.t-b.t).map(r=>({...r,dd:dAt(r.t),tt:(r.t-l.s)/1000}));
@@ -1832,6 +1865,7 @@ function noisePat(g,base,amp,size,dots){
   return g.createPattern(c,'repeat');
 }
 function buildTrackLayer(W,H,dpr){
+  if(!W||!H)return; // map hidden behind another tab: nothing to draw, and a 0-pixel canvas cannot be drawn from
   TL=document.createElement('canvas');TL.width=W*dpr;TL.height=H*dpr;const g=TL.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.lineJoin=g.lineCap='round';
   const Sp=S.track.map(([x,y])=>P(x,y)),n=Sp.length;
   const path=()=>{g.beginPath();Sp.forEach(([u,v],i)=>i?g.lineTo(u,v):g.moveTo(u,v));g.closePath()};
@@ -2045,8 +2079,8 @@ $('labels').onclick=()=>{S.labels=!S.labels;$('labels').classList.toggle('on',S.
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{curView=b.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+curView));lastGridLap=-1;if(curView==='map')fit();renderAll()});
 $('year').onchange=()=>loadYear($('year').value);
-$('load').onclick=()=>{const s=S.sessions[$('sess').value];if(s)loadSession(s)};
-$('liveBtn').onclick=()=>{if(S.mode==='live'){reset();S.mode='idle';setLive(false);status('Live gestopt');return}if(MV.on&&MV.ok&&MV.clock){startMvLive();return}$('liveErr').textContent='';$('modal').classList.add('on')};
+$('load').onclick=()=>{const s=S.sessions[$('sess').value];if(s){MV.userStop=MV.sess;loadSession(s)}}; // a race you pick yourself is not taken over by MultiViewer
+$('liveBtn').onclick=()=>{if(S.mode==='live'){if(S.src==='mv')MV.userStop=MV.sess;reset();S.mode='idle';setLive(false);status('Live gestopt');return}if(MV.on&&MV.ok&&MV.clock){MV.userStop=null;startMvLive();return}$('liveErr').textContent='';$('modal').classList.add('on')};
 $('cancel').onclick=()=>$('modal').classList.remove('on');
 $('liveForm').onsubmit=async e=>{
   e.preventDefault();const u=$('user').value.trim(),p=$('pass').value,t=$('tok').value.trim();
