@@ -613,7 +613,7 @@ function flagState(t){
     if(m.category==='SafetyCar'){if(/VIRTUAL SAFETY CAR DEPLOYED|VSC DEPLOYED/.test(msg))st.sc='VSC';else if(/VIRTUAL SAFETY CAR ENDING|VSC ENDING/.test(msg))st.sc=null;else if(/SAFETY CAR DEPLOYED/.test(msg))st.sc='SC';else if(/IN THIS LAP/.test(msg)&&st.sc==='SC')st.sc='SCIN'}
     if(m.scope==='Sector'&&m.sector){if(f==='YELLOW'||f==='DOUBLE YELLOW')st.sec[m.sector]=f;else if(f==='CLEAR'||f==='GREEN')delete st.sec[m.sector]}
     // a red flag, not a steward note about something that happened under one
-    if(f==='RED'||/RED FLAG/.test(msg)&&!/UNDER (THE )?RED FLAG|NOTED|INVESTIGAT|PENALTY|REVIEWED/.test(msg)){st.red=true;st.sec={}}
+    if(f==='RED'||/\bRED FLAG/.test(msg)&&!/UNDER (THE )?RED FLAG|NOTED|INVESTIGAT|PENALTY|REVIEWED/.test(msg)){st.red=true;st.sec={}}
     // "RACE WILL RESUME AT 15:30" is announced while the red flag is still out, so only green or track clear ends it
     else if(m.scope==='Track'||(!m.scope&&!m.sector)){if(f==='GREEN'||f==='CLEAR'||/TRACK CLEAR|GREEN LIGHT/.test(msg)&&!/PIT EXIT CLOSED/.test(msg)){st.red=false;st.sc=null;st.sec={}}else if(f==='CHEQUERED'){st.sc=null;st.red=false}}
   }
@@ -1519,7 +1519,7 @@ function f2Setup(d,key){
   const head=(d.data||[])[1]||{},rd=(d.racedetailsfeed||[])[1]||{},sf=d.sessionfeed||[],tf=d.timefeed||[];
   const name=head.Session||String(rd.Session||'').replace(/ Session$/i,''),t0=T(utc(sf[0]))||Date.now(),rem=lapSecs(tf[2])||0;
   Object.assign(S,{drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),track:[],wx:[],radio:[],maxT:0});
-  Object.assign(F2,{best:[],cars:{},seen:new Set(),trk:'',prevT:0,bnd:[1/3,2/3]});Object.assign(MVL,MVL_FRESH());MVL.fromCache=false;
+  Object.assign(F2,{best:[],cars:{},seen:new Set(),trk:'',prevT:0,bnd:[1/3,2/3],fin:false});Object.assign(MVL,MVL_FRESH());MVL.fromCache=false;
   S.sess={session_key:key,f2:true,session_name:name,session_type:/race/i.test(name)?'Race':name,country_name:rd.Country||'',location:rd.Race||rd.Circuit||'',
     circuit_short_name:f2Circuit(rd),date_start:iso(t0),date_end:iso(Math.max(t0,Date.now())+rem*1000),year:+rd.Season||new Date().getFullYear()};
   S.t0=t0;S.t1=T(S.sess.date_end);S.t=Date.now()-1500;
@@ -1558,6 +1558,7 @@ function f2Ingest(d,now){
     c.ph=ph}
   // banner text
   const sf=d.sessionfeed||[],tm=d.timefeed||[],sv2=(sf[1]||{}).Value||'',run=tm[1]===true||/start|resume/i.test(sv2),rem=tm[2]&&tm[2]!=='00:00:00'?tm[2]:'';
+  if(/finish/i.test(sv2)&&!F2.fin){F2.fin=true;const t=T(utc(sf[0]))||now;S.rc.push({t,date:iso(t),flag:'CHEQUERED',scope:'Track',message:'CHEQUERED FLAG'});S.rc.sort((a,b)=>a.t-b.t)}
   const label=`${S.sess.location} — ${NL[S.sess.session_name]||S.sess.session_name}`;
   F2.head=run?`F2 LIVE — ${label}${rem?' · nog '+rem:''} · plek op de baan geschat uit sectortijden`:`F2 — ${label} · ${/finish|end/i.test(sv2)||!rem?'afgelopen, dit is de uitslag':'staat stil'}`;
   if(!F2.fails)status(F2.head);
