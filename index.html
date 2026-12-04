@@ -8,6 +8,14 @@
 <meta name="theme-color" content="#0b0c10">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<meta name="description" content="Volg de Formule 1 en F2 live: baan met alle auto's, tijden, vlaggen, weer, boardradio en titelstrijd. Gratis, ook op je telefoon.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://unlucky89lj.github.io/f1/">
+<meta property="og:title" content="F1 Live Tracker">
+<meta property="og:description" content="Baan met alle auto's, tijden, vlaggen, weer, boardradio en titelstrijd. Ook F2. Gratis, ook op je telefoon.">
+<meta property="og:image" content="https://unlucky89lj.github.io/f1/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -194,6 +202,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
 .rc .m-Y{color:#ffd400}.rc .m-R{color:#ff3b30;font-weight:700}.rc .m-B{color:#4aa3ff}.rc .m-G{color:#2fd16b}.rc .m-C{color:#fff;font-weight:700}.rc .m-SC{color:#ffa31a;font-weight:700}.rc .m-BW{color:#fff;font-style:italic}.rc b{color:var(--mute);font-weight:600;flex:none}
 .modal{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:10;padding:16px}
 .modal.on{display:grid}
+.welkom ul{margin:8px 0 10px;padding-left:18px;line-height:1.5}.welkom li{margin-bottom:6px}.welkom p{font-size:13px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;max-width:440px;width:100%}
 .card h2{margin:0 0 6px}.card p{color:var(--mute);margin:0 0 12px}
 .card label{display:block;margin:10px 0 4px;font-size:12px;color:var(--mute)}
@@ -226,6 +235,7 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
   <button class="btn" id="load">Terugkijken</button>
   <button class="btn live" id="liveBtn"><i></i>Live</button>
   <button class="btn live" id="f2Btn" title="Live timing van de Formule 2"><i></i>F2 live</button>
+  <button class="btn" id="helpBtn" title="Uitleg" aria-label="Uitleg">?</button>
   <span class="grow"></span>
   <span class="status" id="status">Kies een sessie…</span>
 </header>
@@ -288,6 +298,19 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
   </div>
 </main>
 
+<div class="modal" id="welkom">
+  <div class="card welkom">
+    <h2>Welkom bij de F1 Live Tracker</h2>
+    <ul>
+      <li><b>Terugkijken</b>: kies een race en klik op Terugkijken. Gratis, behalve tijdens een live sessie: dan zit de gratis bron op slot.</li>
+      <li><b>Live</b>: tijden, vlaggen, race control, weer en boardradio, rechtstreeks van F1 en zonder account. De plek op de baan is geschat.</li>
+      <li><b>F2 live</b>: de Formule 2, ook gratis.</li>
+      <li><b>Echte video en precieze posities</b>: alleen met F1 TV Pro en MultiViewer op een computer (venster Echte beelden).</li>
+    </ul>
+    <p class="dim">Tip: zet de pagina op je beginscherm (Delen, dan Zet op beginscherm). Dan opent hij als app.</p>
+    <button class="btn live" id="welkomOk" type="button">Aan de slag</button>
+  </div>
+</div>
 <div class="modal" id="modal">
   <form class="card" id="liveForm">
     <h2>Live meekijken</h2>
@@ -2371,6 +2394,9 @@ setWxm(WXM);
 $('rsatb').classList.toggle('on',GEO.on);$('rsatb').onclick=()=>{GEO.on=!GEO.on;try{localStorage.setItem('f1realsat',GEO.on?'1':'0')}catch(e){}$('rsatb').classList.toggle('on',GEO.on);fit()};
 $('rot').onclick=()=>{S.rot=(S.rot+1)%4;fit()};
 $('labels').onclick=()=>{S.labels=!S.labels;$('labels').classList.toggle('on',S.labels)};$('labels').classList.add('on');
+{const w=$('welkom'),done=()=>{w.classList.remove('on');try{localStorage.setItem('f1welkom','1')}catch(e){}}; // first visit: what works for free, what needs F1 TV
+  $('welkomOk').onclick=done;w.onclick=e=>{if(e.target===w)done()};$('helpBtn').onclick=()=>w.classList.add('on');
+  let seen=null;try{seen=localStorage.getItem('f1welkom')}catch(e){}if(!seen)w.classList.add('on')}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{curView=b.dataset.v;if(curView==="stand")try{renderStand()}catch(e){}document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+curView));lastGridLap=-1;if(curView==='map')fit();renderAll()});
 $('year').onchange=()=>loadYear($('year').value);
