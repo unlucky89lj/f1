@@ -1363,7 +1363,7 @@ setInterval(async()=>{
   const todo=S.radio.filter(r=>r.t<=S.t&&!TXT[r.recording_url]&&!TXD.fail[r.recording_url]),next=todo[todo.length-1]; // newest first
   if(!next){txMsg('Tekst'+txdName()+' · alles uitgeschreven'+(Object.keys(TXD.fail).length?' · '+Object.keys(TXD.fail).length+' bericht(en) lukten niet':''));return}
   const url=next.recording_url;TXD.busy=true;TXW[url]=1;txVer++;raSig='';renderRadio();txMsg(`Tekst${txdName()} · nog ${todo.length} te gaan`);
-  try{const c=new AbortController();setTimeout(()=>c.abort(),20000);const r=await fetch((TXD.src==='kop'?F1K+'/f1/radio?u=':RELAY+'?v=2&u=')+encodeURIComponent(url),{signal:c.signal}); // v=2: skip copies the browser kept from the relay's first hourif(!r.ok)throw new Error((await r.text()).trim()||r.status);
+  try{const c=new AbortController();setTimeout(()=>c.abort(),20000);const r=await fetch((TXD.src==='kop'?F1K+'/f1/radio?u=':RELAY+'?v=2&u=')+encodeURIComponent(url),{signal:c.signal});if(!r.ok)throw new Error((await r.text()).trim()||r.status); // v=2: skip copies the browser kept from the relay's first hour
     const pcm=(await new OfflineAudioContext(1,16000,16000).decodeAudioData(await r.arrayBuffer())).getChannelData(0);
     TXT[url]=(await txRun(pcm))||'(niet verstaanbaar)';try{localStorage.setItem('f1radiotxt',JSON.stringify(TXT))}catch(e){}}
   catch(e){TXD.fail[url]=1;if(e.name!=='AbortError'&&/fetch/i.test(e.message)){TXD.ok=null;TXD.on=false;$('rtx').classList.remove('on');txMsg((TXD.src==='kop'?'F1 Koppeling reageert niet meer.':'De boardradio is even niet op te halen.')+' Klik op Tekst om het opnieuw te proberen.')}}
