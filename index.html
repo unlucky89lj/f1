@@ -1581,7 +1581,8 @@ function mvIngest(st,now0){
   if(lapsChanged){const all=[];for(const dn in MVL.laps)all.push(...MVL.laps[dn].list);setLaps(all)}
   // tyres
   const app=(st.TimingAppData&&st.TimingAppData.Lines)||{},stints=[];
-  for(const k in app){let end=0;vals(app[k]&&app[k].Stints).forEach((x,i)=>{if(!x)return;const age=+x.StartLaps||0,tot=+x.TotalLaps||age,laps=Math.max(0,tot-age),a=end+1;end=a+Math.max(laps,1)-1;stints.push({driver_number:+k,stint_number:i+1,compound:x.Compound,tyre_age_at_start:age,lap_start:a,lap_end:end})})}
+  for(const k in app){let end=0;const L=vals(app[k]&&app[k].Stints).filter(Boolean);L.forEach((x,i)=>{const age=+x.StartLaps||0,tot=+x.TotalLaps||age,laps=Math.max(0,tot-age),a=end+1;end=a+Math.max(laps,1)-1;
+    stints.push({driver_number:+k,stint_number:i+1,compound:x.Compound,tyre_age_at_start:age,lap_start:a,lap_end:i===L.length-1?null:end})})} // the current set stays open: its lap count runs behind the timing
   if(stints.length)setStints(stints);
   // race control
   const msgs=vals(st.RaceControlMessages&&st.RaceControlMessages.Messages);
