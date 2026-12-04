@@ -17,4 +17,6 @@ De knop **F2 live** toont de Formule 2, rechtstreeks uit de officiële F2 live t
 
 In het tabblad WK-stand staat bovenaan wie nog kampioen kan worden, hoeveel punten er nog te verdienen zijn en, bij één race te gaan, welke uitslagen daarvoor nodig zijn. Tijdens de race staat erbij hoe het zou aflopen als de race nu stopt.
 
-Data: OpenF1, FIA Formula 2 live timing, RainViewer, Esri, Open-Meteo. Circuitlijnen: bacinger/f1-circuits (MIT).
+Data: OpenF1, Jolpica, FIA Formula 2 live timing, RainViewer, Esri, Open-Meteo. Circuitlijnen: bacinger/f1-circuits (MIT).
+
+Ideeën voor het inhaalfilter, de titelstrijd, het racetempo per band en de pitstopvergelijking komen uit [RowanFlynnPilot/f1-dashboard](https://github.com/RowanFlynnPilot/f1-dashboard) (MIT-licentie, © 2026 RowanFlynnPilot). De code is zelf geschreven voor dit dashboard; er is geen code uit dat project overgenomen.
