@@ -1,6 +1,7 @@
 // F1 Koppeling: a tiny local bridge so the F1 Live Tracker website may talk to MultiViewer.
 // It only listens on this computer (127.0.0.1:10102), only forwards to MultiViewer's API
 // (127.0.0.1:10101/api/graphql) and only answers the F1 Live Tracker website.
+// With an F1 TV token (see f1.go) it also fetches real car positions and telemetry from F1.
 package main
 
 import (
@@ -68,7 +69,7 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"ok":true,"app":"F1 Koppeling","version":"1.1"}`)
+		fmt.Fprint(w, `{"ok":true,"app":"F1 Koppeling","version":"1.2","f1tv":true}`)
 	})
 	mux.HandleFunc("/quit", func(w http.ResponseWriter, r *http.Request) {
 		if !cors(w, r) || r.Method != http.MethodPost {
@@ -108,6 +109,8 @@ func main() {
 		w.WriteHeader(resp.StatusCode)
 		io.Copy(w, resp.Body)
 	})
+	F1.routes(mux)
+	go F1.loop()
 	ln, err := net.Listen("tcp", "127.0.0.1:10102")
 	if err != nil { // already running
 		os.Exit(0)

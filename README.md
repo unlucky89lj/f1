@@ -17,6 +17,16 @@ De knop **F2 live** toont de Formule 2, rechtstreeks uit de officiële F2 live t
 
 In het tabblad WK-stand staat bovenaan wie nog kampioen kan worden, hoeveel punten er nog te verdienen zijn en, bij één race te gaan, welke uitslagen daarvoor nodig zijn. Tijdens de race staat erbij hoe het zou aflopen als de race nu stopt.
 
+## Echte posities met je F1 TV-account
+
+Zonder account schat het dashboard tijdens een F1-sessie de plek van elke auto uit de mini-sectoren. Met een eigen F1 TV-abonnement kan het hulpprogramma **F1 Koppeling** (map `helper`, alleen op een computer) de echte posities en telemetrie bij F1 ophalen.
+
+1. Start F1 Koppeling en open http://127.0.0.1:10102/.
+2. Plak daar je F1 TV-token (de waarde van het cookie `login-session` op f1tv.formula1.com). Het token blijft op je eigen computer en gaat alleen naar F1. Het is ongeveer 4 dagen geldig.
+3. Klik in het dashboard op **Live**. De eerste keer op een circuit tekent het dashboard de baan eerst uit één echte ronde.
+
+Dit is geen officiële koppeling van F1. Zonder token werkt alles zoals eerst.
+
 Data: OpenF1, Jolpica, FIA Formula 2 live timing, RainViewer, Esri, Open-Meteo. Circuitlijnen: bacinger/f1-circuits (MIT).
 
 Ideeën voor het inhaalfilter, de titelstrijd, het racetempo per band en de pitstopvergelijking komen uit [RowanFlynnPilot/f1-dashboard](https://github.com/RowanFlynnPilot/f1-dashboard) (MIT-licentie, © 2026 RowanFlynnPilot). De code is zelf geschreven voor dit dashboard; er is geen code uit dat project overgenomen.

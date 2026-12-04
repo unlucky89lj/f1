@@ -1409,7 +1409,7 @@ function telNeed(){
       TEL.ch.set(i,arr.map(r=>({t:T(r.date),s:r.speed,th:r.throttle,b:r.brake,g:r.n_gear,r:r.rpm,d:r.drs})).sort((x,y)=>x.t-y.t));TEL.at.set(i,Date.now());TEL.pend.delete(i)}).catch(()=>TEL.pend.delete(i))}
   for(const key of TEL.ch.keys())if(key<k-1||key>k+2)TEL.ch.delete(key);
 }
-function telSamples(t0,t1){if(S.src==='mv')return (MVL.car[TEL.dn||S.sel]||[]).filter(x=>x.t>=t0&&x.t<=t1);const out=[];for(const [,a] of TEL.ch)for(const x of a)if(x.t>=t0&&x.t<=t1)out.push(x);return out.sort((a,b)=>a.t-b.t)}
+function telSamples(t0,t1){if(S.src==='mv'||(S.src==='f1d'&&F1D.tel))return (MVL.car[TEL.dn||S.sel]||[]).filter(x=>x.t>=t0&&x.t<=t1);const out=[];for(const [,a] of TEL.ch)for(const x of a)if(x.t>=t0&&x.t<=t1)out.push(x);return out.sort((a,b)=>a.t-b.t)}
 function renderTel(){
   const el=$('tel');if(!S.sel||curView!=='map'){el.classList.remove('on');return}
   const d=S.drivers[S.sel]||{},row=(lastRows||[]).find(r=>String(r.dn)===String(S.sel));el.classList.add('on');
@@ -1497,7 +1497,7 @@ function mvUI(){
       <label><input type="checkbox" id="mvFollow" ${MV.follow?'checked':''}> Dashboard loopt gelijk met MultiViewer (zelfde sessie en tijd)</label>
       <label><input type="checkbox" id="mvTv" ${MV.tv?'checked':''}> Data uit F1 TV halen als de Live Timing open staat (live en terugkijken, zonder OpenF1)</label>
       ${MV.clock?'<small style="color:#86efac">Tijd komt uit de Live Timing van MultiViewer.</small>':`<small style="color:#cbd5e1">${S.sess&&MV.offs[S.sess.session_key]!=null?'Gelijkgezet met de video.':'Voor gelijk lopen: open Live Timing in MultiViewer, of zet het dashboard op hetzelfde moment als de video en klik:'}</small><div class="r"><button class="btn" id="mvSync">Nu gelijk met de video</button></div>`}`)+
-    `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2d3a"><b>Echte video zonder MultiViewer</b><br>Open F1 TV zelf en start daar de race of een onboard. Zet de video op <b>beeld-in-beeld</b> (knop in de speler, of rechtsklik op de video): dan zweeft hij boven het dashboard. Op de telefoon: de F1 TV-app. Wisselen van onboard doe je dan zelf, dat kan alleen MultiViewer automatisch.<div class="r"><a class="btn" href="https://f1tv.formula1.com/" target="f1tv" rel="noopener">F1 TV openen</a></div></div>`+
+    f1tBox()+`<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2d3a"><b>Echte video zonder MultiViewer</b><br>Open F1 TV zelf en start daar de race of een onboard. Zet de video op <b>beeld-in-beeld</b> (knop in de speler, of rechtsklik op de video): dan zweeft hij boven het dashboard. Op de telefoon: de F1 TV-app. Wisselen van onboard doe je dan zelf, dat kan alleen MultiViewer automatisch.<div class="r"><a class="btn" href="https://f1tv.formula1.com/" target="f1tv" rel="noopener">F1 TV openen</a></div></div>`+
     `<label><input type="checkbox" id="mvOnly" ${MV.only?'checked':''}> Alleen echte beelden: geen nagebouwde helmcamera. Bij een gevecht of inhaalactie opent de echte onboard in MultiViewer</label>`+
     `<div class="r"><button class="btn" id="mvOff">${MV.on?'Uitzetten':'Aanzetten'}</button><button class="btn" id="mvClose">Sluiten</button>${MV.ok||MV.helper?'<button class="btn" id="mvQuit">F1 Koppeling stoppen</button>':''}</div>`;
   const sv=mvSave;const ms=$('mvSync');if(ms)ms.onclick=()=>{const v=mvVideo();if(v&&S.sess){MV.offs[S.sess.session_key]=S.t-v.t;mvSave();mvUI()}};
@@ -1752,8 +1752,46 @@ function f1dInit(st,now){ // first look at every car: its mini-sector layout and
     c.b=z<0?0:z/F1D.N;c.tb=now-f1dLap(L)*500/F1D.N}
 }
 function f1dLap(L){const b=lapSecs(L&&L.BestLapTime&&L.BestLapTime.Value),l=lapSecs(L&&L.LastLapTime&&L.LastLapTime.Value);return b||(l&&l<200?l:95)}
+/* ---------- real positions and telemetry with the user's own F1 TV account, through F1 Koppeling (a web page cannot send the token) ---------- */
+const F1T={on:false,err:'',got:false,st:null,fails:0};
+const F1K='http://127.0.0.1:10102';
+async function f1tStatus(){try{const c=new AbortController();setTimeout(()=>c.abort(),1500);const r=await fetch(F1K+'/f1/status',{signal:c.signal});F1T.st=r.ok?await r.json():null}catch(e){F1T.st=null}return F1T.st}
+async function f1tStart(g){
+  Object.assign(F1T,{on:false,err:'',got:false,fails:0});const st=await f1tStatus();if(g!==S.gen||!st||!st.token)return;
+  F1T.on=true;S.polls.push(setInterval(f1tPoll,1000));
+}
+async function f1tPoll(){
+  if(S.src!=='f1d'||!S.sess||f1tPoll.busy)return;f1tPoll.busy=true;
+  try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const r=await fetch(F1K+'/f1/pos',{signal:c.signal});const j=await r.json();F1T.fails=0;
+    if((f1tPoll.n=(f1tPoll.n||0)+1)%10===0){const s=await f1tStatus();F1T.err=s&&s.err||''}
+    if(String(j.session)!==String(S.sess.session_key))return;
+    if(j.CarData&&(j.CarData.Entries||[]).length){mvIngestCar(j.CarData);F1D.tel=true}
+    const loc=[];for(const b of (j.Position&&j.Position.Position)||[]){if(!b||!b.Timestamp||b.Timestamp<=MVL.posTs)continue;const ts=utc(b.Timestamp);
+      for(const k in (b.Entries||{})){const e=b.Entries[k];if(e&&(e.X||e.Y))loc.push({date:ts,t:T(ts),driver_number:+k,x:e.X,y:e.Y,z:e.Z})}MVL.posTs=b.Timestamp}
+    if(!loc.length)return;F1T.got=true;F1T.err='';
+    if(!F1D.geo){if(!F1D.real){F1D.real=true;S.chunks=new Map()}addLoc(loc);return}
+    const old=Date.now()-18e4;for(const p of loc){const a=F1D.trail[p.driver_number]||(F1D.trail[p.driver_number]=[]);a.push(p);while(a.length&&a[0].t<old)a.shift()}
+    f1tTrack();
+  }catch(e){if(++F1T.fails===5)F1T.err='F1 Koppeling reageert niet'}finally{f1tPoll.busy=false}
+}
+function f1tTrack(){ // the map line is in other coordinates than F1's positions: draw the circuit from one real lap first
+  const lap=lapRef()*1000;let best=null;
+  for(const dn in F1D.trail){const a=F1D.trail[dn],c=F1D.cars[dn];if(a.length<50||(c&&c.pit))continue;const end=a[a.length-1].t;if(end-a[0].t<lap*1.02)continue;
+    const pts=a.filter(p=>p.t>=end-lap);let gap=0;for(let i=1;i<pts.length;i++)gap=Math.max(gap,pts[i].t-pts[i-1].t);if(gap>3000)continue;
+    const d=Math.hypot(pts[0].x-pts[pts.length-1].x,pts[0].y-pts[pts.length-1].y);if(d<400&&(!best||d<best.d))best={d,pts}}
+  if(!best)return;
+  S.track=best.pts.map(p=>[p.x,p.y]);MVL.fromCache=false;trackCum();geoAlign();fit();maybeAlign();saveTrack();
+  F1D.geo=false;F1D.real=true;S.chunks=new Map();addLoc(Object.values(F1D.trail).flat().sort((a,b)=>a.t-b.t));F1D.trail={};
+}
+function f1tBox(){ // the part of the "Echte beelden" box about the F1 TV account
+  const s=F1T.st,link=`<a class="btn" href="${F1K}/" target="f1k" rel="noopener">Token instellen in F1 Koppeling</a>`;
+  const st=!s?'<span style="color:#fca5a5">F1 Koppeling draait niet op deze computer.</span> Download en start hem hieronder, en open dan deze pagina opnieuw.'
+    :!s.token?'F1 Koppeling draait. Nog geen F1 TV-token: plak het op de pagina van F1 Koppeling.'
+    :s.err?`<span style="color:#fca5a5">${s.err}</span>`
+    :`<span style="color:#86efac">Token staat klaar${s.exp?' (geldig tot '+new Date(s.exp).toLocaleString('nl-NL',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}.</span> ${s.positions?'Er komen echte posities binnen.':'Klik op Live tijdens een sessie.'}`;
+  return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2d3a"><b>Echte posities met je F1 TV-account</b><br>Zonder account schat het dashboard de plek op de baan. Met je eigen F1 TV-token haalt F1 Koppeling de echte posities en telemetrie op (alleen op een computer). Het token plak je op de pagina van F1 Koppeling, niet in deze website.<br>${st}${s?'<div class="r">'+link+'</div>':''}</div>`}
 function f1dPlace(){
-  if(S.src!=='f1d'||S.track.length<50||CUM.length<2||!F1D.off)return;const now=Date.now(),lines=(F1D.st.TimingData&&F1D.st.TimingData.Lines)||{},out=[];
+  if(F1D.real)return;if(S.src!=='f1d'||S.track.length<50||CUM.length<2||!F1D.off)return;const now=Date.now(),lines=(F1D.st.TimingData&&F1D.st.TimingData.Lines)||{},out=[];
   for(const k in F1D.cars){const c=F1D.cars[k];if(c.b==null)continue;const lap=f1dLap(lines[k]);
     // run on at lap speed, but not past the end of the sector the car is in (until the timing says it crossed)
     let end=1;for(const o of F1D.off)if(o/F1D.N>c.b+1e-6){end=o/F1D.N;break}
@@ -1763,7 +1801,7 @@ function f1dPlace(){
 function f1dSetup(si){
   Object.assign(S,{drivers:{},laps:{},stints:{},rc:[],pos:{},iv:{},chunks:new Map(),track:[],wx:[],radio:[],maxT:0});Object.assign(MVL,MVL_FRESH());MVL.fromCache=false;
   S.sess=mvSessFromInfo(si);MVL.sessPath=si.Path;S.t0=T(S.sess.date_start)||Date.now()-36e5;S.t1=T(S.sess.date_end)||Date.now()+36e5;S.t=Date.now()-1500;F1D.cars={};
-  geoTrack();try{initRadarMap()}catch(e){}
+  F1D.geo=!loadSavedTrack();if(F1D.geo)geoTrack();Object.assign(F1D,{real:false,tel:false,trail:{}});try{initRadarMap()}catch(e){}
 }
 function f1dPits(){try{pitIngest(F1D.st.PitLaneTimeCollection)}catch(e){}}
 function f1dTick(){
@@ -1776,20 +1814,20 @@ function f1dTick(){
   const ss=st.SessionStatus||{},ec=st.ExtrapolatedClock||{},run=/start|resume/i.test(ss.Status||'')||ec.Extrapolating;
   let rem=hms(ec.Remaining);if(ec.Extrapolating&&ec.Utc)rem-=Math.max(0,(now-T(utc(ec.Utc)))/1000);
   const label=`${S.sess.country_name||''} ${NL[S.sess.session_name]||S.sess.session_name||''}`.trim();
-  status(run?`LIVE rechtstreeks van F1 — ${label}${rem>0?' · nog '+fmtDur(rem*1000):''} · plek op de baan geschat uit mini-sectoren`
+  status(run?`LIVE rechtstreeks van F1 — ${label}${rem>0?' · nog '+fmtDur(rem*1000):''} · ${F1D.real?'echte posities via je F1 TV-account':F1T.on&&F1D.geo&&F1T.got?'echte posities: baan wordt opgebouwd (1 ronde)':F1T.on&&F1T.err?'F1 TV: '+F1T.err:'plek op de baan geschat uit mini-sectoren'}`
     :`F1 — ${label} · ${/finish|final|end/i.test((ss.Status||'')+(ss.Started||''))?'afgelopen, dit is de uitslag':'nog niet begonnen of stilgelegd'}`);
 }
 async function startF1Direct(){
   reset();S.mode='live';S.src='f1d';setLive(true);const g=S.gen;Object.assign(F1D,{st:{},cars:{},off:null,N:0,init:true,dirty:false,retry:0});
   status('Verbinden met de live timing van F1…');
-  try{await f1dConnect();if(g!==S.gen)return;f1dTick()}
+  try{await f1dConnect();if(g!==S.gen)return;f1dTick();f1tStart(g)}
   catch(e){if(g===S.gen){reset();S.mode='idle';setLive(false);status('Live timing van F1 lukt niet ('+e.message+'). Probeer Live over een minuut opnieuw.',true);$('liveErr').textContent='Rechtstreeks van F1 lukte net niet ('+e.message+'). Klik op Annuleren en probeer Live over een minuut opnieuw. Alleen met een betaald OpenF1-account kun je hieronder inloggen.';$('modal').classList.add('on')}return}
   S.polls.push(setInterval(f1dTick,1000),setInterval(f1dPlace,500));f1dPlace();renderAll(true);togglePlay(true);
 }
 function mvStart(){MV.on=true;mvSave();clearInterval(MV.timer);mvPoll();MV.timer=setInterval(mvPoll,2000)}
 function mvStop(){MV.on=false;mvSave();clearInterval(MV.timer);MV.ok=false}
 if(MV.wasOn)setTimeout(mvStart,1500);
-$('mvb').onclick=()=>{const box=$('mvbox');const open=!box.classList.contains('on');box.classList.toggle('on',open);if(open&&!MV.on)mvStart();mvUI()};
+$('mvb').onclick=()=>{const box=$('mvbox');const open=!box.classList.contains('on');box.classList.toggle('on',open);if(open&&!MV.on)mvStart();mvUI();if(open)f1tStatus().then(mvUI)};
 
 // about 4 in 5 position swaps are no real pass: pit stops, lapping a backmarker, shuffles behind the safety car, the start
 const lapped=r=>!!(r&&r.iv&&typeof r.iv.gap==='string'&&/LAP/i.test(r.iv.gap));
@@ -2388,7 +2426,7 @@ function loop(ts){
   const dt=Math.min(250,ts-prev);prev=ts;frameDt=dt;
   if(S.sess&&S.playing){
     if(S.mode==='replay'){S.t+=dt*S.speed;if(S.t>=S.t1){S.t=S.t1;togglePlay(false)}}
-    else if(S.src==='f2'||S.src==='f1d'){const tgt=Date.now()-1500;S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}
+    else if(S.src==='f2'||S.src==='f1d'){const tgt=Date.now()-(S.src==='f1d'&&F1D.real?2500:1500);S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}
     else if(S.src==='mv'){const t=mvTrackNow();if(t!=null){const tgt=t-1200;S.t=Math.abs(tgt-S.t)>3000?tgt:S.t+dt+(tgt-S.t-dt)*.05}else S.t+=dt}
     else{S.t+=dt;if(S.maxT){if(S.t>S.maxT-1500)S.t=S.maxT-1500;if(S.t<S.maxT-12000)S.t=S.maxT-4000}}
   }
