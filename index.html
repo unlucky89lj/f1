@@ -183,6 +183,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr)
 .st{width:100%;border-collapse:collapse}
 .st td{padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
 .st .pts{text-align:right;font-weight:900;font-size:16px}
+.tf{border:1px solid var(--line);border-left:4px solid var(--yellow);border-radius:12px;background:var(--panel);padding:12px 14px;margin-bottom:16px}.tf h2{margin:0 0 4px;font-size:20px;font-weight:900}.tf h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.tf .tfc{white-space:normal;font-size:12.5px;color:var(--ink);min-width:180px}.tfnow{margin:0 0 8px;font-size:15px}.tfn{margin:8px 0 0;font-size:11.5px}
 .st .gain{text-align:right;color:var(--green);font-size:12px;width:44px}
 .mv{font-size:11px;width:28px}.up{color:var(--green)}.down{color:var(--red)}
 .rc{flex:0 0 170px;min-height:90px;overflow:auto;border:1px solid #2a2d38;border-radius:12px;background:#111319;padding:0 10px 6px;font-size:11.5px}
@@ -553,9 +555,11 @@ async function loadChamp(sk){
     let names=S.drivers;
     if(sk!==(S.sess&&S.sess.session_key)||!Object.keys(names).length){names={};for(const x of await api('drivers','session_key='+sk))names[x.driver_number]=x}
     const ss=S.sessions.find(x=>x.session_key===sk)||S.sess||{};
-    S.champ={d,tm,names,label:`${ss.country_name||''} ${NL[ss.session_name]||ss.session_name||''}`.trim()};
+    S.champ={d,tm,names,sk,t:T(ss.date_start)||0,label:`${ss.country_name||''} ${NL[ss.session_name]||ss.session_name||''}`.trim()};
+    try{const nm={};for(const k in names){const x=names[k];nm[k]={full_name:x.full_name,name_acronym:x.name_acronym,team_name:x.team_name,team_colour:x.team_colour}}localStorage.setItem('f1champ',JSON.stringify({...S.champ,names:nm}))}catch(e){}
     renderStand();
-  }catch(e){$('stand').innerHTML='<p class="dim">WK-stand niet beschikbaar ('+e.message+')</p>'}
+  }catch(e){if(!S.champ)try{S.champ=JSON.parse(localStorage.getItem('f1champ')||'null')}catch(x){} // remembered: OpenF1 is locked during live sessions
+    if(S.champ)renderStand();else $('stand').innerHTML='<p class="dim">WK-stand niet beschikbaar ('+e.message+')</p>'}
 }
 async function latestChamp(){
   const n=Date.now();const races=S.sessions.filter(s=>s.session_type==='Race'&&T(s.date_end)+18e5<n);
@@ -563,14 +567,80 @@ async function latestChamp(){
 }
 function mv(a,b){if(a==null||b==null||a===b)return '<td class="mv dim">–</td>';return a>b?`<td class="mv up">▲${a-b}</td>`:`<td class="mv down">▼${b-a}</td>`}
 function renderStand(){
+  if(S.sess&&S.sess.f2){renderStandF2();return}
+  if(!S.champ)try{S.champ=JSON.parse(localStorage.getItem('f1champ')||'null')}catch(e){}
   const c=S.champ;if(!c)return;
   const dr=[...c.d].sort((a,b)=>a.position_current-b.position_current).map(r=>{const x=c.names[r.driver_number]||{};const g=r.points_current-(r.points_start||0);
     return `<tr><td class="pos">${r.position_current}</td>${mv(r.position_start,r.position_current)}<td><span class="drv"><i style="background:${col(x)}"></i>${x.full_name||('#'+r.driver_number)}</span></td><td class="dim">${x.team_name||''}</td><td class="gain">${g>0?'+'+g:''}</td><td class="pts">${r.points_current}</td></tr>`}).join('');
   const teamCol={};for(const k in c.names)teamCol[c.names[k].team_name]=col(c.names[k]);
   const tm=[...c.tm].sort((a,b)=>a.position_current-b.position_current).map(r=>{const g=r.points_current-(r.points_start||0);
     return `<tr><td class="pos">${r.position_current}</td>${mv(r.position_start,r.position_current)}<td><span class="drv"><i style="background:${teamCol[r.team_name]||'#888'}"></i>${r.team_name}</span></td><td class="gain">${g>0?'+'+g:''}</td><td class="pts">${r.points_current}</td></tr>`}).join('');
-  $('stand').innerHTML=`<div class="stand"><div><h2>Coureurs</h2><h3>Na: ${c.label} · groen = punten deze race</h3><table class="st">${dr}</table></div>
+  $('stand').innerHTML=f1Title(c)+`<div class="stand"><div><h2>Coureurs</h2><h3>Na: ${c.label} · groen = punten deze race</h3><table class="st">${dr}</table></div>
   <div><h2>Constructeurs</h2><h3>Na: ${c.label}</h3><table class="st">${tm||'<tr><td class="dim">Geen data</td></tr>'}</table></div></div>`;
+}
+
+/* ---------- title fight ---------- */
+const PTS_R=[25,18,15,12,10,8,6,4,2,1],PTS_S=[8,7,6,5,4,3,2,1],PTS_F2F=[25,18,15,12,10,8,6,4,2,1],PTS_F2S=[10,8,6,5,4,3,2,1];
+// F2 standings after qualifying in Abu Dhabi, the last round (fiaformula2.com on 4 Dec 2026, plus 2 for Slater's pole).
+// The F2 site cannot be read from a browser, so they are written down here. [number, name, points]; no number = not entered in Abu Dhabi
+const F2STAND={key:'Formula 2 2026:Round 14',label:'na de kwalificatie in Abu Dhabi',d:[[15,'A. Dunne',219],[6,'N. Tsolov',213],[null,'R. Camara',207],[9,'G. Mini',175],[5,'N. Leon',157],[7,'D. Beganovic',137],[14,'M. Stenshorne',118],[2,'J. Dürksen',100],[24,'L. van Hoepen',96],[null,'K. Maini',94],[3,'R. Miyata',82],[17,'T. Inthraphuvasak',71],[10,'O. Goethe',55],[23,'R. Villagomez',43],[25,'J. Bennett',38],[4,'R. Bilinski',36],[8,'S. Montoya',31],[20,'E. Fittipaldi',28],[null,'C. Herta',26],[12,'M. Boya',21],[null,'N. Varrone',15],[null,'C. Shields',10],[null,'H. Yamakoshi',2],[22,'U. Ugochukwu',2],[1,'F. Slater',2],[11,'N. Lacorte',0],[21,'N. Pino',0],[16,'T. Taponen',0]]};
+const ptsAt=(P,p)=>p>=1&&p<=P.length?P[p-1]:0;
+function titleCond(C,D,P,from=1){ // with one race left: which finishes make C champion against D (more points; a tie goes on wins)
+  const g=[];for(let pc=from;pc<=P.length;pc++){const mine=C.pts+ptsAt(P,pc);if(mine<=D.pts)break;
+    let q=1;while(q<=P.length+1&&(q===pc||D.pts+ptsAt(P,q)>=mine))q++;
+    const l=g[g.length-1];if(l&&l.q===q)l.b=pc;else g.push({a:pc,b:pc,q});if(q===1)break}
+  return g.slice(0,3).map(({a,b,q})=>{const p=a===b?`P${a}`:`P${a} t/m P${b}`;return q===1?p:q>P.length?`${p} en ${D.ab} buiten de punten`:`${p} en ${D.ab} P${q} of lager`})}
+function titleBox(list,ev,proj,src){ // list [{dn,ab,name,c,pts,out}], ev [{n,max,P,now}], proj {dn:points this race}|null
+  list=[...list].sort((a,b)=>b.pts-a.pts);const L=list[0];if(!L)return '';
+  const left=ev.reduce((a,e)=>a+e.max,0),P2=list[1];
+  if(!left)return `<div class="tf"><h2>Kampioen: <span style="color:${L.c}">${L.name}</span></h2><h3>${src}</h3></div>`;
+  const live=list.filter(x=>!x.out),cand=live.filter(x=>x.pts+left>=L.pts);
+  if(cand.length===1&&cand[0]===L&&P2&&L.pts>P2.pts+left)return `<div class="tf"><h2>Kampioen: <span style="color:${L.c}">${L.name}</span></h2><h3>Niet meer in te halen: ${L.pts-P2.pts} punten voor met nog ${left} te verdienen · ${src}</h3></div>`;
+  const one=ev.length===1?ev[0]:null,top=cand[0],rows=[];
+  for(const x of list.filter(x=>x.pts+left>=L.pts)){
+    let txt;
+    if(x.out)txt='rijdt niet mee: kan geen punten meer halen';
+    else if(x===top){const rv=cand.filter(y=>y!==x);
+      if(!rv.length)txt='kampioen';
+      else if(one){let p=0;for(let k=one.P.length;k>=1;k--)if(rv.every(y=>x.pts+ptsAt(one.P,k)>y.pts+(k===1?one.P[1]:one.P[0])))p=Math.max(p,k);
+        if(rv.every(y=>x.pts>y.pts+one.P[0]))txt='zeker kampioen';
+        else{const c=titleCond(x,rv[0],one.P,p+1);txt=(p?`zeker kampioen bij P${p} of beter`:'')+(c.length?(p?'; of bij ':'kampioen bij ')+c.join(', of '):'')||'moet punten pakken'}}
+      else{const need=Math.max(...rv.map(y=>y.pts+left))-x.pts+1;txt=`zeker kampioen met nog ${need} punten`}}
+    else{const c=one?titleCond(x,top,one.P):[];txt=c.length?'kampioen bij '+c.join(', of '):`moet ${top.pts-x.pts+1} punten meer halen dan ${top.ab}`}
+    const pr=proj&&proj[x.dn]!=null?x.pts+proj[x.dn]:null;
+    rows.push(`<tr><td><span class="drv"><i style="background:${x.c}"></i>${x.name}</span></td><td class="pts">${x.pts}</td><td class="dim">${x===L?'':'−'+(L.pts-x.pts)}</td>${proj?`<td class="pts" style="color:var(--yellow)">${pr==null?'':pr}</td>`:''}<td class="tfc">${txt}</td></tr>`)}
+  let nowTxt='';
+  if(proj){const pl=live.map(x=>({...x,v:x.pts+(proj[x.dn]||0)})).sort((a,b)=>b.v-a.v);const a=pl[0],b=pl[1];
+    if(a&&b)nowTxt=`<p class="tfnow">${ev.length===1?'Als de race zo eindigt':'Zoals de race nu staat'}: <b style="color:${a.c}">${a.name}</b> ${a.v} punten, ${b.ab} ${b.v}${ev.length===1?(a.v===b.v?' · gelijk: wie de meeste races won, wordt kampioen':' · <b>'+a.ab+' kampioen</b>'):''}</p>`}
+  return `<div class="tf"><h2>Titelstrijd</h2><h3>Nog ${ev.map(e=>e.n+(e.now?' (bezig)':'')).join(' en ')}: ${left} punten te verdienen · ${src}</h3>${nowTxt}
+    <table class="st">${proj?'<tr class="dim"><td></td><td class="pts" style="font-size:11px">stand</td><td></td><td class="pts" style="font-size:11px;color:var(--yellow)">nu</td><td></td></tr>':''}${rows.join('')}</table>
+    <p class="dim tfn">Bij gelijke punten wint wie de meeste races won.${ev.some(e=>e.x)?' '+ev.filter(e=>e.x).map(e=>e.x).join(' '):''}</p></div>`}
+function projFrom(P){const o={};for(const r of lastRows||[])if(r.p)o[r.dn]=ptsAt(P,r.p);return o}
+function f1Title(c){ // from the OpenF1 standings after race c.sk
+  const ss=S.sessions||[],t0=c.t||0,ev=ss.filter(s=>s.session_type==='Race'&&T(s.date_start)>t0).map(s=>{const sp=/sprint/i.test(s.session_name);
+    return {n:sp?`sprint ${s.location||''}`:`race ${s.location||s.country_name||''}`,max:sp?8:25,P:sp?PTS_S:PTS_R,sk:s.session_key,now:S.sess&&S.sess.session_key===s.session_key&&S.mode==='live'}});
+  const list=c.d.map(r=>{const x=c.names[r.driver_number]||{};return {dn:r.driver_number,ab:x.name_acronym||('#'+r.driver_number),name:x.full_name||x.name_acronym||('#'+r.driver_number),c:col(x),pts:r.points_current}});
+  const cur=ev.find(e=>S.sess&&e.sk===S.sess.session_key&&isRace());
+  return titleBox(list,ev.map(e=>({...e,n:e.n.trim()})),cur?projFrom(cur.P):null,'na '+c.label)}
+function f2Sprint(){try{const v=JSON.parse(localStorage.getItem('f2sprint')||'null');return v&&v.key===F2STAND.key?v:null}catch(e){return null}}
+function f2SaveSprint(d,lines){ // remember the Abu Dhabi sprint result: on Sunday the F2 feed shows only the feature race
+  const dt=d.data||[],head=dt[1]||{},rd=(d.racedetailsfeed||[])[1]||{};if(!/sprint/i.test(head.Session||rd.Session||''))return;
+  if(`${rd.Season}:${rd.Round}`!==F2STAND.key||f2Sprint())return;
+  const pos={};for(const k in lines){const L=lines[k],dn=+(L&&L.driver||{}).RacingNumber,p=+((L.position||{}).Value);if(dn&&p)pos[dn]=p}
+  let fl=null;const sf=(d.statsfeed||[])[1]||{};for(const k in sf){const b=sf[k]&&sf[k].PersonalBestLapTime;if(b&&b.Position==='1')fl=+k}
+  try{localStorage.setItem('f2sprint',JSON.stringify({key:F2STAND.key,pos,fl}))}catch(e){}}
+function f2StandList(){
+  const sp=f2Sprint();return F2STAND.d.map(([dn,name,pts])=>{let add=0;if(sp&&dn){add=ptsAt(PTS_F2S,sp.pos[dn]);if(sp.fl===dn&&sp.pos[dn]<=10)add++}
+    const tm=dn&&F2TM[dn];return {dn,ab:name.split('. ').pop().slice(0,3).toUpperCase(),name,c:'#'+(tm?tm[1]:'888888'),pts:pts+add,add,out:!dn}})}
+function renderStandF2(){
+  const sp=f2Sprint(),list=f2StandList(),ev=[];
+  const k=S.sess&&S.sess.session_key||'',here=k.includes(F2STAND.key)&&isRace(),isSp=here&&/sprint/i.test(S.sess.session_name),isFe=here&&!isSp;
+  if(!sp)ev.push({n:'sprintrace',max:11,P:PTS_F2S,now:isSp,x:'Sprintrace: 10-8-6-5-4-3-2-1 en 1 punt voor de snelste ronde (in de top 10).'});
+  ev.push({n:'hoofdrace',max:26,P:PTS_F2F,now:isFe,x:'Hoofdrace: 25-18-15-12-10-8-6-4-2-1 en 1 punt voor de snelste ronde; de 2 pole-punten zijn al vergeven.'});
+  const proj=isSp&&!sp?projFrom(PTS_F2S):isFe?projFrom(PTS_F2F):null;
+  const src=F2STAND.label+(sp?', met de sprintrace':'');
+  const rows=[...list].sort((a,b)=>b.pts-a.pts).map((x,i)=>`<tr><td class="pos">${i+1}</td><td><span class="drv"><i style="background:${x.c}"></i>${x.name}</span></td><td class="gain">${x.add?'+'+x.add:''}</td><td class="pts">${x.pts}</td></tr>`).join('');
+  $('stand').innerHTML=titleBox(list,ev,proj,src)+`<div class="stand"><div><h2>F2 coureurs</h2><h3>Stand ${src} · bron: fiaformula2.com${sp?' · groen = punten in de sprintrace':''}</h3><table class="st">${rows}</table></div></div>`;
 }
 
 /* ---------- standings at time t ---------- */
@@ -1560,6 +1630,7 @@ function f2Ingest(d,now){
     c.ph=ph}
   // banner text
   const sf=d.sessionfeed||[],tm=d.timefeed||[],sv2=(sf[1]||{}).Value||'',run=tm[1]===true||/start|resume/i.test(sv2),rem=tm[2]&&tm[2]!=='00:00:00'?tm[2]:'';
+  if(/finish/i.test(sv2))try{f2SaveSprint(d,(d.data||[])[2]||{})}catch(e){}
   if(/finish/i.test(sv2)&&!F2.fin){F2.fin=true;const t=T(utc(sf[0]))||now;S.rc.push({t,date:iso(t),flag:'CHEQUERED',scope:'Track',message:'CHEQUERED FLAG'});S.rc.sort((a,b)=>a.t-b.t)}
   const label=`${S.sess.location} — ${NL[S.sess.session_name]||S.sess.session_name}`;
   F2.head=run?`F2 LIVE — ${label}${rem?' · nog '+rem:''} · plek op de baan geschat uit sectortijden`:`F2 — ${label} · ${/finish|end/i.test(sv2)||!rem?'afgelopen, dit is de uitslag':'staat stil'}`;
@@ -2237,7 +2308,7 @@ let curView='map';
 function renderAll(force){
   if(!S.sess)return;
   renderAll.n=(renderAll.n||0)+1;const half=force?0:renderAll.n%2;
-  if(force||half===1){const {rows,overall}=renderTower();lastRows=rows;renderAll.ov=overall;renderHeader(rows);try{detectAction(rows)}catch(e){}}
+  if(force||half===1){const {rows,overall}=renderTower();lastRows=rows;renderAll.ov=overall;renderHeader(rows);try{detectAction(rows)}catch(e){}if(curView==='stand'&&isRace()&&Date.now()-(renderStand.t||0)>3000){renderStand.t=Date.now();try{renderStand()}catch(e){}}}
   const rows=lastRows||[],overall=renderAll.ov;
   if(force||half===0){renderWx();renderRadio();placeRadio();try{syncWeather()}catch(e){}try{telNeed();renderTel()}catch(e){}}
   if(curView==='tyre')drawTyres();if(curView==='cmp')cmpLoad();
@@ -2281,7 +2352,7 @@ setWxm(WXM);
 $('rsatb').classList.toggle('on',GEO.on);$('rsatb').onclick=()=>{GEO.on=!GEO.on;try{localStorage.setItem('f1realsat',GEO.on?'1':'0')}catch(e){}$('rsatb').classList.toggle('on',GEO.on);fit()};
 $('rot').onclick=()=>{S.rot=(S.rot+1)%4;fit()};
 $('labels').onclick=()=>{S.labels=!S.labels;$('labels').classList.toggle('on',S.labels)};$('labels').classList.add('on');
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{curView=b.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{curView=b.dataset.v;if(curView==="stand")try{renderStand()}catch(e){}document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+curView));lastGridLap=-1;if(curView==='map')fit();renderAll()});
 $('year').onchange=()=>loadYear($('year').value);
 $('load').onclick=()=>{const s=S.sessions[$('sess').value];if(s){MV.userStop=MV.sess;loadSession(s)}}; // a race you pick yourself is not taken over by MultiViewer
