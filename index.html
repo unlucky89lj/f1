@@ -1783,7 +1783,7 @@ async function startF1Direct(){
   reset();S.mode='live';S.src='f1d';setLive(true);const g=S.gen;Object.assign(F1D,{st:{},cars:{},off:null,N:0,init:true,dirty:false,retry:0});
   status('Verbinden met de live timing van F1…');
   try{await f1dConnect();if(g!==S.gen)return;f1dTick()}
-  catch(e){if(g===S.gen){reset();S.mode='idle';setLive(false);status('Live timing van F1 lukt niet ('+e.message+'). Live via OpenF1 kan met een Sponsor-account.',true);$('liveErr').textContent='';$('modal').classList.add('on')}return}
+  catch(e){if(g===S.gen){reset();S.mode='idle';setLive(false);status('Live timing van F1 lukt niet ('+e.message+'). Probeer Live over een minuut opnieuw.',true);$('liveErr').textContent='Rechtstreeks van F1 lukte net niet ('+e.message+'). Klik op Annuleren en probeer Live over een minuut opnieuw. Alleen met een betaald OpenF1-account kun je hieronder inloggen.';$('modal').classList.add('on')}return}
   S.polls.push(setInterval(f1dTick,1000),setInterval(f1dPlace,500));f1dPlace();renderAll(true);togglePlay(true);
 }
 function mvStart(){MV.on=true;mvSave();clearInterval(MV.timer);mvPoll();MV.timer=setInterval(mvPoll,2000)}
