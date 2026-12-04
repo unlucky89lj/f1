@@ -21,7 +21,7 @@ export default async (req) => {
   const body = await r.arrayBuffer()
   if (body.byteLength > 4 << 20) return new Response('bestand te groot', { status: 502, headers: cors })
   // radio files never change: let the browser and Netlify's CDN keep them
-  return new Response(body, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400', 'Netlify-CDN-Cache-Control': 'public, max-age=31536000, immutable', 'Netlify-Vary': 'header=Origin' } })
+  return new Response(body, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=86400', 'Netlify-CDN-Cache-Control': 'public, max-age=31536000, immutable', 'Netlify-Vary': 'query=u,header=Origin' } })
 }
 
 export const config = { path: '/radio', method: ['GET', 'OPTIONS'] }
