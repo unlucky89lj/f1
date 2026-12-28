@@ -26,7 +26,7 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 - Schrijf alles in natuurlijk Nederlands: antwoorden, zichtbare tekst in de app, codecommentaar en foutmeldingen.
 - Commit altijd als `unlucky89lj <unlucky89lj@users.noreply.github.com>` (zie `CLAUDE.md`).
 - Werk direct in `index.html`. De PWA-regels (manifest, iconen, service worker) staan er al in.
-- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v39`), anders ziet de app op de telefoon de nieuwe versie niet.
+- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v39`). Dat ruimt oude offline kopieën op; met internet haalt de app altijd eerst de nieuwste versie op. `/uitgave` doet dit voor je.
 - Vraag eerst toestemming voor je in zijn browser of accounts iets doet. Hij wil live meekijken in het Chrome-venster waar hij zelf zit, niet via schermafbeeldingen.
 - Wijzigingen gaan rechtstreeks naar `main`; er zijn geen pull requests.
 
@@ -58,8 +58,10 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 
 ## Testen
 
-- Er zijn geen tests in het project. Eerder werd getest met headless Playwright, waarbij OpenF1, MultiViewer en F1 Koppeling werden nagebootst. Die scripts zijn niet bewaard.
-- Controleer na een wijziging minstens de JavaScript-syntaxis: haal het `<script>`-blok uit `index.html` en draai `node --check` erop.
+- `node .claude/controleer.js` controleert de JavaScript-syntaxis. In Claude Code gebeurt dit vanzelf vóór elke commit (`.claude/settings.json`).
+- `node .claude/opstarttest.js` kijkt of de app start zonder fouten, zonder internet en zonder kaart of livedata. Hiervoor is Playwright nodig.
+- `/uitgave` in Claude Code draait beide, hoogt de cachenaam op, commit en pusht.
+- Verdere tests zijn er niet. Eerder werd getest met headless Playwright, waarbij OpenF1, MultiViewer en F1 Koppeling werden nagebootst. Die scripts zijn niet bewaard.
 
 ## Open punten
 
