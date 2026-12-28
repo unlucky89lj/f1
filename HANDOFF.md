@@ -1,0 +1,67 @@
+# Overdracht: F1 Live Tracker
+
+Stand van 28 december 2026. Lees dit eerst; daarna `README.md` voor wat de app doet.
+
+## Wat het is
+
+Een F1-dashboard in één bestand (`index.html`, ca. 316 kB, gewone JavaScript zonder bouwstap):
+- baankaart met auto's
+- tijdentoren en WK-stand met titelstrijd
+- vlaggen en race control
+- weer- en regenradar
+- boardradio met tekst
+- gevechten en inhaalacties
+- banden en racetempo
+- telemetrie en rondevergelijking
+- F2 live
+
+Het staat als installeerbare app (PWA) op GitHub Pages.
+
+- Openen: https://unlucky89lj.github.io/f1/ (oude link: https://unlucky89lj.github.io/f1-live-tracker/)
+- Broncode: https://github.com/unlucky89lj/f1-live-tracker (branch `main`)
+- De gebruiker is Luuk. Hij heeft F1 TV Pro en MultiViewer op zijn Mac. Die Mac is oud en kan de Claude desktop-app niet draaien.
+
+## Werkafspraken
+
+- Schrijf alles in natuurlijk Nederlands: antwoorden, zichtbare tekst in de app, codecommentaar en foutmeldingen.
+- Commit altijd als `unlucky89lj <unlucky89lj@users.noreply.github.com>` (zie `CLAUDE.md`).
+- Werk direct in `index.html`. De PWA-regels (manifest, iconen, service worker) staan er al in.
+- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v39`), anders ziet de app op de telefoon de nieuwe versie niet.
+- Vraag eerst toestemming voor je in zijn browser of accounts iets doet. Hij wil live meekijken in het Chrome-venster waar hij zelf zit, niet via schermafbeeldingen.
+- Wijzigingen gaan rechtstreeks naar `main`; er zijn geen pull requests.
+
+## Mappen
+
+| Map of bestand | Wat |
+|---|---|
+| `index.html` | De hele app. |
+| `sw.js`, `manifest.webmanifest`, `icon-*.png`, `og.png` | PWA en deelplaatje. |
+| `helper/` | **F1 Koppeling 1.3**: een klein Go-programma voor op de computer (`main.go`, `f1.go`, `radio.go`) plus de downloads `F1-Koppeling-Mac.zip` en `F1-Koppeling-Windows.zip`. |
+| `netlify-radio/` | Doorgeefluik op Netlify (https://f1-radio-w1s9.netlify.app, functie `radio.mjs`). Het haalt alleen de boardradiobestanden van F1 op, zodat de browser ze kan uitschrijven. |
+
+## Databronnen
+
+- **OpenF1**: terugkijken gratis vanaf 2023. Live alleen met een betaald Sponsor-account.
+- **Live zonder account**: rechtstreeks uit de F1 live timing. Tijden, banden, race control en weer. De plek op de baan wordt geschat uit de mini-sectoren.
+- **Echte posities en telemetrie live**: via F1 Koppeling met Luuks eigen F1 TV-token. Dat plakt hij op http://127.0.0.1:10102/; het is ca. 4 dagen geldig.
+- **MultiViewer** (localhost:10101): echte onboards bij gevechten en inhaalacties, gelijk lopen met de video, live data uit de Live Timing van MultiViewer. MultiViewer laat websites niet zelf verbinden, daarom loopt het via F1 Koppeling.
+- **F2**: officiële F2 live timing. Alleen live, geen GPS.
+- **Overig**: Jolpica (WK-stand als terugval), RainViewer, Open-Meteo, Esri. Circuitlijnen van bacinger/f1-circuits (MIT).
+
+## F1 Koppeling (helper)
+
+- Luistert alleen op `127.0.0.1:10102`.
+- Laat alleen `https://unlucky89lj.github.io` toe, plus `localhost` en `127.0.0.1` als exacte naam. Het lek met `null` en voorvoegsels is gedicht.
+- Bouwen: cross-compileer met Go voor `darwin/arm64`, `darwin/amd64` en `windows/amd64` (`-H=windowsgui`). Voor de Mac voeg je de twee binaries samen tot één universele binary (Mach-O fat header) in `F1 Koppeling.app/Contents/MacOS/` met een `Info.plist` (`LSUIElement`). Pak daarna alles in als zip.
+- Er staat geen bouwscript in het project. Wie de downloads opnieuw bouwt, maakt dat het best meteen.
+- De Mac waarschuwt bij de eerste keer openen. Dan: Systeeminstellingen → Privacy en beveiliging → **Toch openen**.
+
+## Testen
+
+- Er zijn geen tests in het project. Eerder werd getest met headless Playwright, waarbij OpenF1, MultiViewer en F1 Koppeling werden nagebootst. Die scripts zijn niet bewaard.
+- Controleer na een wijziging minstens de JavaScript-syntaxis: haal het `<script>`-blok uit `index.html` en draai `node --check` erop.
+
+## Open punten
+
+- Live kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest, nog niet tijdens een echte sessie.
+- Er is nog geen bouwscript voor F1 Koppeling.

@@ -8,3 +8,7 @@ Commit altijd als `unlucky89lj <unlucky89lj@users.noreply.github.com>`, nooit me
 git config user.name "unlucky89lj"
 git config user.email "unlucky89lj@users.noreply.github.com"
 ```
+
+## Overdracht
+
+Lees bij de start van een sessie eerst `HANDOFF.md`: stand van zaken, werkafspraken en open punten.
