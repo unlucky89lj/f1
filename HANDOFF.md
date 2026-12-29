@@ -26,7 +26,7 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 - Schrijf alles in natuurlijk Nederlands: antwoorden, zichtbare tekst in de app, codecommentaar en foutmeldingen.
 - Commit altijd als `unlucky89lj <unlucky89lj@users.noreply.github.com>` (zie `CLAUDE.md`).
 - Werk direct in `index.html`. De PWA-regels (manifest, iconen, service worker) staan er al in.
-- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v40`). Dat ruimt oude offline kopieën op; met internet haalt de app altijd eerst de nieuwste versie op. `/uitgave` doet dit voor je.
+- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v41`). Dat ruimt oude offline kopieën op; met internet haalt de app altijd eerst de nieuwste versie op. `/uitgave` doet dit voor je.
 - Vraag eerst toestemming voor je in zijn browser of accounts iets doet. Hij wil live meekijken in het Chrome-venster waar hij zelf zit, niet via schermafbeeldingen.
 - Wijzigingen gaan rechtstreeks naar `main`; er zijn geen pull requests.
 
@@ -68,5 +68,5 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 ## Open punten
 
 - Kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest. Een herhaling in MultiViewer gebruikt dezelfde code, dus dat kan op elk moment op Luuks Mac getest worden. Daarna nog tijdens een echte sessie.
-- Chrome blokkeert F1 Koppeling tot de website toegang tot het lokale netwerk heeft. Is die geweigerd, dan meldt de app alleen "Geen verbinding".
+- Chrome blokkeert F1 Koppeling tot de website toegang tot het lokale netwerk heeft. Is die geweigerd, dan legt het venster Echte beelden uit hoe je dat aanzet.
 - F1 Koppeling is voor macOS 12 opnieuw gebouwd, maar nog niet op Luuks Mac geopend.

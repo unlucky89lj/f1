@@ -1497,7 +1497,10 @@ const MV={made:new Set(),on:false,ok:false,err:'',players:[],clock:null,auto:tru
 try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.auto=o.auto;if(o.follow!=null)MV.follow=o.follow;if(o.tv!=null)MV.tv=o.tv;if(o.only!=null)MV.only=o.only;MV.offs=o.offs||{};MV.wasOn=!!o.on}catch(e){MV.offs={}}
 const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,tv:MV.tv,only:MV.only,offs:MV.offs,on:MV.on}))}catch(e){}};
 async function mvq(query,variables){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),5000);const r=await fetch('http://127.0.0.1:10102/api/graphql',{signal:ctl.signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables})});clearTimeout(to);const j=await r.json();if(j.errors)throw new Error(j.errors[0].message);return j.data}
+// Chrome en Edge laten een website pas bij F1 Koppeling na toestemming; nieuwere versies noemen die 'loopback-network'
+async function netDenied(){for(const name of ['loopback-network','local-network-access'])try{return (await navigator.permissions.query({name})).state==='denied'}catch(e){}return false}
 async function mvPoll(){
+  const wasDenied=MV.denied;MV.denied=false;
   try{const d=await mvq('{ players { id type state { paused currentTime interpolatedCurrentTime } driverData { driverNumber tla } streamData { contentId meetingKey sessionKey title } } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }');
     MV.ok=true;MV.err='';MV.players=d.players||[];MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now();
     if(MV.mine&&Date.now()-MV.lastSwap>6000&&!MV.players.some(p=>String(p.id)===String(MV.mine))){MV.mine=null;MV.mineDn=null}
@@ -1506,9 +1509,10 @@ async function mvPoll(){
     // Live Timing open in MultiViewer: take the data from F1 TV, live and when watching back (OpenF1 is then not needed)
     if(MV.follow&&MV.tv&&MV.clock&&MV.clock.trackTime&&S.src!=='mv'&&S.mode!=='live'&&!MV.starting&&Date.now()-MV.tvFail>30000&&String(MV.sess)!==String(MV.userStop))startMvLive();
     else if(!(MV.tv&&MV.clock&&MV.clock.trackTime)&&S.src!=='mv'&&S.src!=='f2'&&S.src!=='f1d'&&MV.sess&&(!S.sess||String(MV.sess)!==String(S.sess.session_key))&&MV.follow&&MV.loadingKey!==MV.sess){MV.loadingKey=MV.sess;api('sessions','session_key='+MV.sess).then(a=>{if(a&&a[0])loadSession(a[0])}).catch(()=>{})}
-  }catch(e){MV.ok=false;MV.err=e.message||String(e);MV.blocked=false;MV.helper=false;
+  }catch(e){MV.ok=false;MV.err=e.message||String(e);MV.blocked=false;MV.helper=false;MV.denied=await netDenied();
     try{const c2=new AbortController();setTimeout(()=>c2.abort(),2500);const h=await fetch('http://127.0.0.1:10102/status',{signal:c2.signal});MV.helper=h.ok}catch(e3){}
     if(!MV.helper)try{await fetch('http://127.0.0.1:10101/api/graphql',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:'{}'});MV.blocked=true}catch(e2){}}
+  if(wasDenied&&!MV.denied)await f1tStatus();
   mvUI()}
 function mvMain(){const ok=p=>!MV.made.has(String(p.id))&&String(p.id)!==String(MV.mine)&&p.streamData&&p.streamData.contentId;return MV.players.find(p=>ok(p)&&p.type!=='OBC')||MV.players.find(ok)}
 function mvVideo(){const m=MV.players.find(p=>p.type!=='OBC'&&p.state)||MV.players.find(p=>p.state);const c=m&&(m.state.interpolatedCurrentTime??m.state.currentTime);return c!=null?{t:c*1000+(m.state.paused?0:Date.now()-MV.clockAt),paused:m.state.paused}:null}
@@ -1532,7 +1536,8 @@ function mvUI(){
   const box=$('mvbox');if(!box.classList.contains('on'))return;
   const m=mvMain();
   const dl=`<div class="r"><a class="btn" href="helper/F1-Koppeling-Mac.zip" download>Download voor Mac</a><a class="btn" href="helper/F1-Koppeling-Windows.zip" download>Download voor Windows</a></div>`;
-  box.innerHTML=`<b>Echte beelden via MultiViewer</b><br>`+(!MV.ok&&MV.helper?`<span style="color:#fcd34d">F1 Koppeling draait, maar MultiViewer reageert niet. Open MultiViewer en start een video van de race.</span>`
+  box.innerHTML=`<b>Echte beelden via MultiViewer</b><br>`+(!MV.ok&&MV.denied?`<span style="color:#fca5a5">Je browser blokkeert de verbinding met F1 Koppeling.</span> Deze website heeft geen toegang tot programma's op je computer. Zo zet je dat aan:<ol><li>Klik op het icoon links naast het webadres.</li><li>Zet de toegang tot <b>apps op je apparaat</b> of je <b>lokale netwerk</b> op Toestaan. Staat die er niet bij, kijk dan bij Site-instellingen.</li><li>Dit venster ziet het binnen een paar seconden. Zo niet, laad de pagina dan opnieuw.</li></ol>`
+    :!MV.ok&&MV.helper?`<span style="color:#fcd34d">F1 Koppeling draait, maar MultiViewer reageert niet. Open MultiViewer en start een video van de race.</span>`
     :!MV.ok&&MV.blocked?`<span style="color:#fcd34d">MultiViewer draait, maar het hulpprogramma <b>F1 Koppeling</b> nog niet.</span><ol><li>Download F1 Koppeling hieronder en pak het zip-bestand uit.</li><li><b>Mac:</b> sleep "F1 Koppeling" naar Programma's en open het. Zegt je Mac dat het niet geopend kan worden: Systeeminstellingen → Privacy en beveiliging → "Toch openen".<br><b>Windows:</b> open F1-Koppeling.exe en kies bij een waarschuwing "Meer info" → "Toch uitvoeren".</li><li>Het draait onzichtbaar op de achtergrond; dit venster ziet het binnen een paar seconden.</li></ol>${dl}`
     :!MV.ok?`<span style="color:#fca5a5">Geen verbinding met MultiViewer op deze computer.</span><br><span style="color:#cbd5e1">Dat is alleen nodig voor echte video. Live tijden, race control en boardradio werken ook zonder: klik op <b>Live</b>.</span><br>Voor echte video:<ol><li>Installeer en open <b>MultiViewer</b> (multiviewer.app) en log in met je F1 TV Pro-account.</li><li>Open daarin de race (live of terugkijken), bijvoorbeeld de hoofdfeed.</li><li>Download en open het hulpprogramma <b>F1 Koppeling</b> (hieronder).</li><li>Gebruik dit dashboard op dezelfde computer in Chrome of Edge. Vraagt de browser om toegang tot apparaten in je netwerk, kies dan Toestaan.</li></ol>${dl}<small style="color:#99a">${MV.err&&!/fetch|abort/i.test(MV.err)?('Melding: '+MV.err):''}</small>`
     :`<span style="color:#86efac">Verbonden.</span> ${m?('Open in MultiViewer: '+(m.streamData.title||'video')):'Open in MultiViewer eerst een video van de race.'}<br>${MV.mineDn?('Onboard nu: '+((S.drivers[MV.mineDn]||{}).name_acronym||MV.mineDn)):''}
@@ -1642,9 +1647,11 @@ function mvIngest(st,now0){
   if((!S.track.length||MVL.fromCache)&&Date.now()-MVL.trackTried>5000){MVL.trackTried=Date.now();mvTrackFromLaps()}
 }
 function mvTrackFromLaps(){ // build the circuit outline from a completed live lap
-  let best=null;for(const dn in S.laps)for(const l of S.laps[dn])if(l.d&&l.n>1&&!l.pit&&(!best||l.d<best.d))best={...l,dn};if(!best)return;
-  const pts=[];for(const [k,c] of S.chunks){const a=c[best.dn];if(a)for(const q of a)if(q.t>=best.s&&q.t<=best.s+best.d*1000+400)pts.push(q)}
-  pts.sort((a,b)=>a.t-b.t);if(pts.length>50){S.track=pts.map(q=>[q.x,q.y]);MVL.fromCache=false;trackCum();geoAlign();fit();maybeAlign();saveTrack()}
+  const laps=[];for(const dn in S.laps)for(const l of S.laps[dn])if(l.d&&l.n>1&&!l.pit)laps.push({...l,dn});laps.sort((a,b)=>a.d-b.d);
+  for(const l of laps){
+    const end=l.s+l.d*1000,pts=[];for(const [k,c] of S.chunks){const a=c[l.dn];if(a)for(const q of a)if(q.t>=l.s&&q.t<=end+400)pts.push(q)}
+    pts.sort((a,b)=>a.t-b.t);if(pts.length<=50||pts[0].t>l.s+3000||pts.at(-1).t<end-3000)continue; // laps from before you joined have no positions, or only a part
+    S.track=pts.map(q=>[q.x,q.y]);MVL.fromCache=false;trackCum();geoAlign();fit();maybeAlign();saveTrack();return}
 }
 /* ---------- F2: the open live timing of FIA Formula 2 (live only). It has no GPS, so each car is placed on the track from its sector times ---------- */
 const F2TEAM=[['Invicta Racing','7b3fe4',1,2],['Hitech','e8e8e8',3,4],['Campos Racing','ffd400',5,6],['DAMS Lucas Oil','1f6fd1',7,8],['MP Motorsport','ff7a00',9,10],['PREMA Racing','e10600',11,12],
@@ -1828,7 +1835,8 @@ function f1tTrack(){ // the map line is in other coordinates than F1's positions
 }
 function f1tBox(){ // the part of the "Echte beelden" box about the F1 TV account
   const s=F1T.st,link=`<a class="btn" href="${F1K}/" target="f1k" rel="noopener">Token instellen in F1 Koppeling</a>`;
-  const st=!s?'<span style="color:#fca5a5">F1 Koppeling draait niet op deze computer.</span> Download en start hem hieronder, en open dan deze pagina opnieuw.'
+  const st=!s&&MV.denied?'<span style="color:#fca5a5">Je browser blokkeert de verbinding met F1 Koppeling.</span> Hierboven staat hoe je dat aanzet.'
+    :!s?'<span style="color:#fca5a5">F1 Koppeling draait niet op deze computer.</span> Download en start hem hieronder, en open dan deze pagina opnieuw.'
     :!s.token?'F1 Koppeling draait. Nog geen F1 TV-token: plak het op de pagina van F1 Koppeling.'
     :s.err?`<span style="color:#fca5a5">${s.err}</span>`
     :`<span style="color:#86efac">Token staat klaar${s.exp?' (geldig tot '+new Date(s.exp).toLocaleString('nl-NL',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+')':''}.</span> ${s.positions?'Er komen echte posities binnen.':'Klik op Live tijdens een sessie.'}`;

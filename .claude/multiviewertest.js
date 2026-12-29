@@ -11,7 +11,7 @@ const wacht = ms => new Promise(r => setTimeout(r, ms));
 // ---------- nagebootste MultiViewer ----------
 const VELDEN = new Set('ArchiveStatus AudioStreams CarData ChampionshipPrediction ContentStreams DriverList ExtrapolatedClock Heartbeat LapCount LapSeries PitLaneTimeCollection Position RaceControlMessages SessionData SessionInfo SessionStatus TeamRadio TimingAppData TimingData TimingStats TopThree TrackStatus WeatherData'.split(' '));
 const START = Date.parse('2026-12-06T13:00:00Z'), RONDE = 8000; // korte ronden, dan is de baan snel compleet
-const mv = { key: 9001, basis: START + 4000, sinds: Date.now(), pauze: false, timing: true, videoTijd: 100, videoTs: Date.now(), spelers: [], aanroepen: [] };
+const mv = { key: 9001, basis: START + 60000, sinds: Date.now(), pauze: false, timing: true, videoTijd: 100, videoTs: Date.now(), spelers: [], aanroepen: [] };
 const baantijd = () => mv.basis + (mv.pauze ? 0 : Date.now() - mv.sinds);
 const zet = (t, pauze = mv.pauze) => { mv.basis = t; mv.sinds = Date.now(); mv.pauze = pauze; };
 const COUREURS = [[1, 'NOR', 'McLaren', 'FF8000'], [3, 'VER', 'Red Bull Racing', '3671C6'], [16, 'LEC', 'Ferrari', 'E80020']];
@@ -96,7 +96,7 @@ const stopMv = () => new Promise(r => { server.close(r); server.closeAllConnecti
     if (helper.exitCode !== null) throw new Error('F1 Koppeling start niet; draait er al een op poort 10102?');
 
     browser = await chromium.launch();
-    const ctx = await browser.newContext({ serviceWorkers: 'block', permissions: ['local-network-access'], viewport: { width: 1400, height: 900 } });
+    const ctx = await browser.newContext({ serviceWorkers: 'block', permissions: [], viewport: { width: 1400, height: 900 } });
     const page = await ctx.newPage(), fouten = [];
     page.on('pageerror', e => fouten.push(e.message));
     // de app staat in een afgesloten blok; geef de test er een kijkluikje in, alleen in deze browser
@@ -120,8 +120,14 @@ const stopMv = () => new Promise(r => { server.close(r); server.closeAllConnecti
     };
     const inPas = async () => Math.abs(await js('S.t') - (baantijd() - 1200)) < 700;
 
-    await js('mvStart()');
+    // Chrome weigert eerst de toegang tot F1 Koppeling, zoals wanneer je op Blokkeren klikt
+    await page.getByText('Aan de slag').click();
+    await js(`$('mvb').click()`);
+    await stap('toegang geblokkeerd: uitleg in beeld', `MV.denied===true&&$('mvbox').innerText.includes('Je browser blokkeert de verbinding')&&!$('mvbox').innerText.includes('draait niet op deze computer')`);
+    if (process.argv[2]) await page.locator('#mvbox').screenshot({ path: process.argv[2].replace('.png', '-blok.png') });
+    await ctx.grantPermissions(['local-network-access']);
     if (!await stap('verbindt via F1 Koppeling en neemt de Live Timing over', `S.src==='mv'&&S.mode==='live'`)) throw new Error('geen verbinding: ' + await js('MV.err'));
+    await stap('uitleg verdwijnt na toestaan', `!/blokkeert|draait niet/.test($('mvbox').innerText)&&$('mvbox').innerText.includes('Verbonden')`);
     await stap('herkent een herhaling (geen live sessie)', `mvReplay()===true`);
     await stap('sessiegegevens en starttijd kloppen', `S.sess.session_key===9001&&S.t0===${START}`);
     await stap('3 coureurs met positie, banden en ronden', `Object.keys(S.drivers).length===3&&S.pos[1].at(-1).p===1&&S.stints[1][0].compound==='MEDIUM'&&S.laps[1].length>0`);
@@ -129,8 +135,9 @@ const stopMv = () => new Promise(r => { server.close(r); server.closeAllConnecti
     await stap('weer, race control en boardradio', `S.wx.at(-1).air_temperature===26.1&&S.rc[0].message==='GREEN LIGHT'&&S.radio[0].recording_url.endsWith('/2026/Test/Race/TeamRadio/VER_1.mp3')`);
     await stap('telemetrie komt binnen', `MVL.car[3].at(-1).s===251`);
     await stap('pitstop staat op het moment in de herhaling', `S.pits.length===1&&Math.abs(S.pits[0].t-S.t)<60000`);
+    await stap('stapt midden in de sessie in, met ronden van daarvoor', `S.laps[1].some(l=>l.d&&l.n>1&&l.s<S.t-30000)`, 0);
     await stap('klok loopt gelijk met MultiViewer', inPas);
-    await stap('baan wordt uit een gereden ronde getekend', `S.track.length>50`, 30000);
+    await stap('baan wordt uit een gereden ronde getekend', `S.track.length>50&&Math.max(...S.track.map(p=>p[0]))>4500&&Math.min(...S.track.map(p=>p[0]))<-4500`, 30000);
     await stap('tijdentoren toont de coureurs', `['NOR','VER','LEC'].every(x=>document.body.innerText.includes(x))`);
 
     zet(baantijd(), true);
