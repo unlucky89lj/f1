@@ -426,7 +426,7 @@ function setLaps(arr){
 }
 function setPits(arr){S.pits=arr.map(p=>({dn:p.driver_number,lap:p.lap_number,lane:+(p.lane_duration??p.pit_duration)||0,stop:+(p.stop_duration)||null,t:T(p.date)||0})).filter(p=>p.lane>0)}
 function pitIngest(pc){const pl=pc&&pc.PitTimes;if(!pl)return; // live timing keeps only each car's latest stop: collect them
-  for(const k in pl){const x=pl[k];if(!x)continue;const dn=+(x.RacingNumber||k),lap=+x.Lap,lane=parseFloat(x.Duration);if(dn&&lane>0&&!S.pits.some(p=>p.dn===dn&&p.lap===lap))S.pits.push({dn,lap,lane,stop:null,t:Date.now()})}}
+  for(const k in pl){const x=pl[k];if(!x)continue;const dn=+(x.RacingNumber||k),lap=+x.Lap,lane=parseFloat(x.Duration);if(dn&&lane>0&&!S.pits.some(p=>p.dn===dn&&p.lap===lap))S.pits.push({dn,lap,lane,stop:null,t:S.src==='mv'&&mvTrackNow()||Date.now()})}}
 function setStints(arr){S.stints={};for(const s of arr)(S.stints[s.driver_number]=S.stints[s.driver_number]||[]).push(s)}
 function addSeries(store,arr,map){
   for(const r of arr){const dn=r.driver_number,t=T(r.date);if(t==null)continue;(store[dn]=store[dn]||[]).push(map(r,t))}
@@ -1498,7 +1498,7 @@ try{const o=JSON.parse(localStorage.getItem('mvset')||'{}');if(o.auto!=null)MV.a
 const mvSave=()=>{try{localStorage.setItem('mvset',JSON.stringify({auto:MV.auto,follow:MV.follow,tv:MV.tv,only:MV.only,offs:MV.offs,on:MV.on}))}catch(e){}};
 async function mvq(query,variables){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),5000);const r=await fetch('http://127.0.0.1:10102/api/graphql',{signal:ctl.signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables})});clearTimeout(to);const j=await r.json();if(j.errors)throw new Error(j.errors[0].message);return j.data}
 async function mvPoll(){
-  try{const d=await mvq('{ players { id type state { paused currentTime } driverData { driverNumber tla } streamData { contentId meetingKey sessionKey title } } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }');
+  try{const d=await mvq('{ players { id type state { paused currentTime interpolatedCurrentTime } driverData { driverNumber tla } streamData { contentId meetingKey sessionKey title } } f1LiveTimingClock { paused systemTime trackTime liveTimingStartTime } }');
     MV.ok=true;MV.err='';MV.players=d.players||[];MV.clock=d.f1LiveTimingClock;MV.clockAt=Date.now();
     if(MV.mine&&Date.now()-MV.lastSwap>6000&&!MV.players.some(p=>String(p.id)===String(MV.mine))){MV.mine=null;MV.mineDn=null}
     for(const id of [...MV.made])if(String(id)!==String(MV.mine)&&MV.players.some(p=>String(p.id)===String(id))){MV.made.delete(id);mvq('mutation($id: ID!){ playerDelete(id:$id) }',{id}).catch(()=>{})}
@@ -1511,7 +1511,7 @@ async function mvPoll(){
     if(!MV.helper)try{await fetch('http://127.0.0.1:10101/api/graphql',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:'{}'});MV.blocked=true}catch(e2){}}
   mvUI()}
 function mvMain(){const ok=p=>!MV.made.has(String(p.id))&&String(p.id)!==String(MV.mine)&&p.streamData&&p.streamData.contentId;return MV.players.find(p=>ok(p)&&p.type!=='OBC')||MV.players.find(ok)}
-function mvVideo(){const m=MV.players.find(p=>p.type!=='OBC'&&p.state)||MV.players.find(p=>p.state);return m&&m.state.currentTime!=null?{t:m.state.currentTime*1000+(m.state.paused?0:Date.now()-MV.clockAt),paused:m.state.paused}:null}
+function mvVideo(){const m=MV.players.find(p=>p.type!=='OBC'&&p.state)||MV.players.find(p=>p.state);const c=m&&(m.state.interpolatedCurrentTime??m.state.currentTime);return c!=null?{t:c*1000+(m.state.paused?0:Date.now()-MV.clockAt),paused:m.state.paused}:null}
 function mvTrackNow(){const c=MV.clock;if(c&&c.trackTime)return +c.trackTime+(c.paused?0:Date.now()-+c.systemTime);const v=mvVideo(),o=S.sess&&MV.offs[S.sess.session_key];return v&&o!=null?o+v.t:null}
 function mvSyncTime(){ // let the dashboard follow MultiViewer's replay clock so data and video line up
   if(!MV.on||!MV.ok||!MV.follow||!S.sess||S.mode!=='replay')return;const t=mvTrackNow();if(t==null||t<S.t0-60000||t>S.t1+60000)return;

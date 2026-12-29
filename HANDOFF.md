@@ -26,7 +26,7 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 - Schrijf alles in natuurlijk Nederlands: antwoorden, zichtbare tekst in de app, codecommentaar en foutmeldingen.
 - Commit altijd als `unlucky89lj <unlucky89lj@users.noreply.github.com>` (zie `CLAUDE.md`).
 - Werk direct in `index.html`. De PWA-regels (manifest, iconen, service worker) staan er al in.
-- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v39`). Dat ruimt oude offline kopieën op; met internet haalt de app altijd eerst de nieuwste versie op. `/uitgave` doet dit voor je.
+- Hoog bij elke uitgave de cachenaam in `sw.js` op (nu `f1-v40`). Dat ruimt oude offline kopieën op; met internet haalt de app altijd eerst de nieuwste versie op. `/uitgave` doet dit voor je.
 - Vraag eerst toestemming voor je in zijn browser of accounts iets doet. Hij wil live meekijken in het Chrome-venster waar hij zelf zit, niet via schermafbeeldingen.
 - Wijzigingen gaan rechtstreeks naar `main`; er zijn geen pull requests.
 
@@ -61,10 +61,12 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 
 - `node .claude/controleer.js` controleert de JavaScript-syntaxis. In Claude Code gebeurt dit vanzelf vóór elke commit (`.claude/settings.json`).
 - `node .claude/opstarttest.js` kijkt of de app start zonder fouten, zonder internet en zonder kaart of livedata. Hiervoor is Playwright nodig.
-- `/uitgave` in Claude Code draait beide, hoogt de cachenaam op, commit en pusht.
+- `node .claude/multiviewertest.js` test de koppeling met MultiViewer: de echte app en het echte F1 Koppeling met een nagebootste MultiViewer (velden volgens het schema van MultiViewer 2.15.2). Hiervoor zijn Go en Playwright nodig; het duurt ongeveer een halve minuut.
+- `/uitgave` in Claude Code draait de eerste twee, en de MultiViewer-test als die koppeling is gewijzigd. Daarna hoogt hij de cachenaam op, commit en pusht.
 - Verdere tests zijn er niet. Eerder werd getest met headless Playwright, waarbij OpenF1, MultiViewer en F1 Koppeling werden nagebootst. Die scripts zijn niet bewaard.
 
 ## Open punten
 
-- Live kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest, nog niet tijdens een echte sessie.
+- Kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest. Een herhaling in MultiViewer gebruikt dezelfde code, dus dat kan op elk moment op Luuks Mac getest worden. Daarna nog tijdens een echte sessie.
+- Chrome blokkeert F1 Koppeling tot de website toegang tot het lokale netwerk heeft. Is die geweigerd, dan meldt de app alleen "Geen verbinding".
 - F1 Koppeling is voor macOS 12 opnieuw gebouwd, maar nog niet op Luuks Mac geopend.
