@@ -18,7 +18,7 @@ Een F1-dashboard in één bestand (`index.html`, ca. 316 kB, gewone JavaScript z
 Het staat als installeerbare app (PWA) op GitHub Pages.
 
 - Openen: https://unlucky89lj.github.io/f1/ (oude link: https://unlucky89lj.github.io/f1-live-tracker/)
-- Broncode: https://github.com/unlucky89lj/f1-live-tracker (branch `main`)
+- Broncode: https://github.com/unlucky89lj/f1 (branch `main`; heette eerder `f1-live-tracker`)
 - De gebruiker is Luuk. Hij heeft F1 TV Pro en MultiViewer op zijn Mac. Die Mac is oud en kan de Claude desktop-app niet draaien.
 
 ## Werkafspraken
@@ -52,8 +52,8 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 
 - Luistert alleen op `127.0.0.1:10102`.
 - Laat alleen `https://unlucky89lj.github.io` toe, plus `localhost` en `127.0.0.1` als exacte naam. Het lek met `null` en voorvoegsels is gedicht.
-- Bouwen: cross-compileer met Go voor `darwin/arm64`, `darwin/amd64` en `windows/amd64` (`-H=windowsgui`). Voor de Mac voeg je de twee binaries samen tot één universele binary (Mach-O fat header) in `F1 Koppeling.app/Contents/MacOS/` met een `Info.plist` (`LSUIElement`). Pak daarna alles in als zip.
-- Er staat geen bouwscript in het project. Wie de downloads opnieuw bouwt, maakt dat het best meteen.
+- Bouwen: `go run bouw.go` in de map `helper`. Dat maakt beide zipbestanden opnieuw, voor Mac (Intel en Apple Silicon in één app) en Windows. Alleen Go is nodig.
+- Nieuwe versie: pas het nummer aan in `main.go` en `radio.go`. Het bouwscript stopt als die twee verschillen.
 - De Mac waarschuwt bij de eerste keer openen. Dan: Systeeminstellingen → Privacy en beveiliging → **Toch openen**.
 
 ## Testen
@@ -66,4 +66,4 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 ## Open punten
 
 - Live kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest, nog niet tijdens een echte sessie.
-- Er is nog geen bouwscript voor F1 Koppeling.
+- De Mac-download van F1 Koppeling is gebouwd met Go 1.27 en vraagt daardoor macOS 13 of nieuwer, terwijl `Info.plist` macOS 11 noemt. Zoek uit welke macOS Luuk heeft. Is die ouder, bouw dan met een oudere Go-versie; anders het getal in `helper/bouw.go` op 13.0 zetten.
