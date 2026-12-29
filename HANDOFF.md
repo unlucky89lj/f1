@@ -17,7 +17,7 @@ Een F1-dashboard in één bestand (`index.html`, ca. 316 kB, gewone JavaScript z
 
 Het staat als installeerbare app (PWA) op GitHub Pages.
 
-- Openen: https://unlucky89lj.github.io/f1/ (oude link: https://unlucky89lj.github.io/f1-live-tracker/)
+- Openen: https://unlucky89lj.github.io/f1/ (de oude link met `f1-live-tracker` werkt niet meer)
 - Broncode: https://github.com/unlucky89lj/f1 (branch `main`; heette eerder `f1-live-tracker`)
 - De gebruiker is Luuk. Hij heeft F1 TV Pro en MultiViewer op zijn Mac. Die Mac is oud en kan de Claude desktop-app niet draaien.
 
