@@ -8,6 +8,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"debug/macho"
 	"encoding/binary"
 	"fmt"
 	"log"
@@ -19,6 +20,10 @@ import (
 	"time"
 )
 
+// Go 1.26 is de laatste versie die macOS 12 ondersteunt (de Mac van Luuk). Go haalt hem zelf op.
+// Hoort bij LSMinimumSystemVersion hieronder; universeel() controleert dat.
+const goVersie, minMacOS = "go1.26.12", 12
+
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -29,7 +34,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleShortVersionString</key><string>VERSIE</string>
 <key>CFBundleExecutable</key><string>F1Koppeling</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>`
 
@@ -48,12 +53,23 @@ func check(err error) {
 func bouw(tmp, goos, arch, ldflags string) []byte {
 	uit := filepath.Join(tmp, goos+"-"+arch)
 	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", uit, "main.go", "f1.go", "radio.go")
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+arch, "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+arch, "CGO_ENABLED=0", "GOTOOLCHAIN="+goVersie)
 	cmd.Stderr = os.Stderr
 	check(cmd.Run())
 	b, err := os.ReadFile(uit)
 	check(err)
 	return b
+}
+
+func minimaleMacOS(b []byte) uint32 {
+	f, err := macho.NewFile(bytes.NewReader(b))
+	check(err)
+	for _, l := range f.Loads {
+		if r := l.Raw(); f.ByteOrder.Uint32(r) == 0x32 { // LC_BUILD_VERSION
+			return f.ByteOrder.Uint32(r[12:]) >> 16
+		}
+	}
+	return 0
 }
 
 // Eén programma voor Intel en Apple Silicon: een Mach-O fat header met daarachter beide versies,
@@ -66,6 +82,9 @@ func universeel(intel, arm []byte) []byte {
 	for _, b := range [][]byte{intel, arm} {
 		if binary.LittleEndian.Uint32(b) != macho64 {
 			log.Fatal("geen 64-bits Mac-programma")
+		}
+		if v := minimaleMacOS(b); v != minMacOS {
+			log.Fatalf("dit Mac-programma vraagt macOS %d, verwacht was %d", v, minMacOS)
 		}
 		cpu, sub := binary.LittleEndian.Uint32(b[4:]), binary.LittleEndian.Uint32(b[8:])
 		binary.Write(&kop, binary.BigEndian, []uint32{cpu, sub, uint32(plek), uint32(len(b)), 14})

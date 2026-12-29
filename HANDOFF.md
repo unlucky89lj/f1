@@ -53,6 +53,7 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 - Luistert alleen op `127.0.0.1:10102`.
 - Laat alleen `https://unlucky89lj.github.io` toe, plus `localhost` en `127.0.0.1` als exacte naam. Het lek met `null` en voorvoegsels is gedicht.
 - Bouwen: `go run bouw.go` in de map `helper`. Dat maakt beide zipbestanden opnieuw, voor Mac (Intel en Apple Silicon in één app) en Windows. Alleen Go is nodig.
+- Luuks Mac is een MacBook Pro uit 2015 (Intel) met macOS 12.7.6. Het bouwscript gebruikt daarom vast Go 1.26: Go 1.27 vraagt macOS 13.
 - Nieuwe versie: pas het nummer aan in `main.go` en `radio.go`. Het bouwscript stopt als die twee verschillen.
 - De Mac waarschuwt bij de eerste keer openen. Dan: Systeeminstellingen → Privacy en beveiliging → **Toch openen**.
 
@@ -66,4 +67,4 @@ Het staat als installeerbare app (PWA) op GitHub Pages.
 ## Open punten
 
 - Live kijken via de Live Timing van MultiViewer is alleen met nagebootste data getest, nog niet tijdens een echte sessie.
-- De Mac-download van F1 Koppeling is gebouwd met Go 1.27 en vraagt daardoor macOS 13 of nieuwer, terwijl `Info.plist` macOS 11 noemt. Zoek uit welke macOS Luuk heeft. Is die ouder, bouw dan met een oudere Go-versie; anders het getal in `helper/bouw.go` op 13.0 zetten.
+- F1 Koppeling is voor macOS 12 opnieuw gebouwd, maar nog niet op Luuks Mac geopend.
